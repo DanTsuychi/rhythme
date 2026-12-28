@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Rhythmé</title>
+<style>
+:root{--bg:#080711;--panel:#151326;--pink:#ff35d3;--cyan:#28eaff;--green:#39ff87;--yellow:#ffe84a;--orange:#ff9638}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#201039,#080711 60%);color:#f8f4ff;font:15px system-ui;overflow-x:hidden}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 5%;border-bottom:1px solid #ffffff18;position:sticky;top:0;background:#080711dd;backdrop-filter:blur(12px);z-index:5}
+.logo{font-size:27px;font-weight:900;letter-spacing:3px;color:var(--pink);text-shadow:0 0 18px #ff35d388}
+nav button,.btn{background:#201a35;color:white;border:1px solid #ffffff25;padding:10px 14px;border-radius:10px;cursor:pointer;margin:3px}button:hover{border-color:var(--pink);box-shadow:0 0 12px #ff35d344}
+main{max-width:1100px;margin:24px auto;padding:0 14px}.tabs{display:flex;gap:8px;margin-bottom:16px}.tab{padding:10px 16px;border-radius:10px;background:#171326;cursor:pointer}.tab.active{background:#3b1742;border:1px solid var(--pink)}
+.panel{background:#131122;border:1px solid #ffffff17;border-radius:16px;padding:18px;margin-bottom:16px;box-shadow:0 12px 40px #0003}h2{margin-top:0;color:#f6caff}input,select{background:#090814;color:white;border:1px solid #ffffff30;border-radius:8px;padding:9px;max-width:100%}label{display:inline-flex;flex-direction:column;gap:5px;margin:5px 10px 5px 0}
+#game{position:relative;height: min(70vh,650px);min-height:420px;background:linear-gradient(#100b22,#080711);overflow:hidden;border-radius:14px;border:1px solid #ffffff20}
+#visual{position:absolute;inset:0;pointer-events:none;opacity:.18;background:radial-gradient(circle at 50% 80%,#ff35d3,transparent 50%);mix-blend-mode:screen}
+#highway{position:absolute;inset:0;display:flex;justify-content:center;perspective:500px}
+.lane{width:12%;max-width:80px;height:100%;border-left:1px solid #ffffff18;border-right:1px solid #ffffff18;background:linear-gradient(180deg,#ffffff03,#ffffff0a);position:relative}
+.note{position:absolute;width:72%;aspect-ratio:1;left:14%;border-radius:50%;box-shadow:0 0 15px currentColor,0 0 35px currentColor;transform:translateY(-50%);border:3px solid #fff9}
+.hitline{position:absolute;bottom:18%;height:5px;left:10%;right:10%;background:#fff;box-shadow:0 0 15px white}
+.targets{position:absolute;bottom:14%;width:100%;display:flex;justify-content:center;gap:0;z-index:2}
+.target{width:12%;max-width:80px;display:grid;place-items:center;font-size:26px;text-shadow:0 0 15px currentColor}
+#hud{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0;font-weight:700}
+#feedback{text-align:center;height:35px;font-size:24px;color:var(--yellow);text-shadow:0 0 12px currentColor}
+#editorCanvas{width:100%;height:300px;background:#090814;border-radius:10px;display:block;touch-action:manipulation}
+small,.muted{color:#a99fbe}.hidden{display:none}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#keys{display:flex;justify-content:center;gap:8px;margin-top:12px}.key{flex:1;max-width:90px;padding:18px 5px;border-radius:12px;border:2px solid currentColor;text-align:center;font-weight:900;cursor:pointer;background:#111}
+footer{text-align:center;color:#8e849f;padding:25px}
+@media(max-width:600px){header{padding:10px}.logo{font-size:21px}#game{min-height:400px}.panel{padding:12px}}
+</style></head>
+<body>
+<header><div class="logo">RHythm<span style="color:white">é</span></div><div><button onclick="show('play')">Jogar</button><button onclick="show('edit')">Editor</button></div></header>
+<main>
+<div class="tabs"><div id="tabplay" class="tab active" onclick="show('play')">▶ Jogo</div><div id="tabedit" class="tab" onclick="show('edit')">✎ Chart Editor</div></div>
+<section id="play">
+<div class="panel"><div class="row"><label>Chart .her<input id="chartFile" type="file" accept=".her,.json"></label><label>Áudio da música<input id="audioFile" type="file" accept="audio/*"></label><button class="btn" onclick="startGame()">Iniciar / Reiniciar</button></div><p class="muted">Carregue uma chart .her e seu áudio. No computador use A S D F G (mapeamento básico); no touch toque nas lanes.</p></div>
+<div id="hud"><span>Score: <b id="score">0</b></span><span>Combo: <b id="combo">0</b></span><span>Precisão: <b id="acc">100%</b></span><span>★ Star: <b id="star">0%</b></span></div>
+<div id="feedback">Prepare-se!</div><div id="game"><div id="visual"></div><div id="highway"></div><div class="hitline"></div><div class="targets" id="targets"></div></div>
+<div id="keys"></div><div class="panel row"><button onclick="activateStar()">★ Ativar Star Power</button><span class="muted">Efeito visual e multiplicador simples</span></div>
+</section>
+<section id="edit" class="hidden">
+<div class="panel"><h2>Chart Editor</h2><p class="muted">Importe uma música, configure BPM e clique no grid para inserir notas. A chart exportada usa tempos em milissegundos.</p>
+<div class="row"><label>Título<input id="title" value="Minha música"></label><label>Artista<input id="artist" value="Artista"></label><label>BPM<input id="bpm" type="number" value="120" min="30" max="300"></label><label>Offset (ms)<input id="offset" type="number" value="0"></label><label>Duração (s)<input id="duration" type="number" value="120" min="1"></label><label>Lane selecionada<select id="lane"><option value="0">1 • Ciano</option><option value="1">2 • Magenta</option><option value="2">3 • Verde</option><option value="3">4 • Amarelo</option><option value="4">5 • Laranja</option></select></label></div>
+<canvas id="editorCanvas" width="1000" height="300"></canvas><div class="row"><button onclick="undo()">Desfazer nota</button><button onclick="exportChart()">Exportar .her</button><button onclick="clearChart()">Limpar</button><label>Importar chart<input id="editFile" type="file" accept=".her,.json"></label></div><p id="editinfo" class="muted">Clique no grid para adicionar nota. Canvas exibe 20 segundos de chart, rolagem ainda não implementada no starter.</p></div>
+</section>
+</main><footer>Rhythmé • protótipo inicial gratuito • Chart format .her (JSON)</footer>
+<script>
+const COLORS=['#28eaff','#ff35d3','#39ff87','#ffe84a','#ff9638'],KEYS=['A','S','D','F','G'];
+let chart={format:'her',version:1,title:'Minha música',artist:'Artista',bpm:120,offset:0,audio:'',notes:[]};
+let audio=null,ctx=null,analyser=null,source=null,raf=null,score=0,combo=0,hits=0,misses=0,star=0,starOn=false,started=false,chartStart=0,activeNotes=new Set();
+const highway=document.getElementById('highway'),targets=document.getElementById('targets'),keys=document.getElementById('keys');
+function show(which){document.getElementById('play').classList.toggle('hidden',which!=='play');document.getElementById('edit').classList.toggle('hidden',which!=='edit');document.getElementById('tabplay').classList.toggle('active',which==='play');document.getElementById('tabedit').classList.toggle('active',which==='edit')}
+function initLanes(){highway.innerHTML='';targets.innerHTML='';keys.innerHTML='';for(let i=0;i<5;i++){let lane=document.createElement('div');lane.className='lane';lane.dataset.lane=i;highway.append(lane);let t=document.createElement('div');t.className='target';t.style.color=COLORS[i];t.textContent='●';t.onclick=()=>hit(i);targets.append(t);let k=document.createElement('div');k.className='key';k.style.color=COLORS[i];k.textContent=KEYS[i];k.onclick=()=>hit(i);keys.append(k)}}
+initLanes();
+document.addEventListener('keydown',e=>{let idx=KEYS.indexOf(e.key.toUpperCase());if(idx>=0&&!e.repeat)hit(idx);if(e.key===' '){e.preventDefault();activateStar()}});
+document.getElementById('chartFile').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{chart=JSON.parse(await f.text());renderHud();}catch{alert('Arquivo .her inválido. O formato esperado é JSON.')}};
+document.getElementById('audioFile').onchange=e=>{let f=e.target.files[0];if(!f)return;audio=new Audio(URL.createObjectURL(f));audio.preload='auto';};
+function startGame(){if(!chart.notes){alert('Carregue uma chart .her primeiro');return}if(!audio){alert('Carregue o áudio da música');return}if(raf)cancelAnimationFrame(raf);audio.pause();audio.currentTime=0;score=combo=hits=misses=star=0;starOn=false;activeNotes.clear();started=true;chartStart=performance.now();audio.play().catch(()=>{});if(!ctx){ctx=new(window.AudioContext||window.webkitAudioContext)();analyser=ctx.createAnalyser();analyser.fftSize=256;source=ctx.createMediaElementSource(audio);source.connect(analyser);analyser.connect(ctx.destination)}ctx.resume();renderHud();loop()}
+function loop(){if(!started)return;let now=audio?audio.currentTime*1000:performance.now()-chartStart;let travel=1900;for(let i=0;i<5;i++){let lane=highway.children[i];lane.querySelectorAll('.note').forEach(n=>n.remove())}
+chart.notes.forEach((note,index)=>{if(activeNotes.has(index))return;let delta=note.time-now;if(delta>travel||delta< -220){if(delta< -220){activeNotes.add(index);combo=0;misses++;renderHud()}return}let el=document.createElement('div');el.className='note';el.style.color=COLORS[note.lane];el.style.background=COLORS[note.lane];el.style.top=(82-(delta/travel)*100)+'%';if(delta<350){el.style.filter='blur(1.4px)';el.style.transform='translateY(-50%) scale(1.1)'}highway.children[note.lane].append(el)});
+visualize();raf=requestAnimationFrame(loop)}
+function hit(lane){if(!started)return;let now=audio.currentTime*1000,closest=-1,best=Infinity;chart.notes.forEach((n,i)=>{if(activeNotes.has(i)||n.lane!==lane)return;let d=Math.abs(n.time-now);if(d<best){best=d;closest=i}});if(closest<0||best>180){document.getElementById('feedback').textContent='';return}activeNotes.add(closest);let grade=best<=55?'PERFECT':best<=115?'GOOD':'OK';let points=grade==='PERFECT'?1000:grade==='GOOD'?700:350;combo++;hits++;score+=points*(starOn?2:Math.min(4,1+Math.floor(combo/10)*.25));if(chart.notes[closest].special)star=Math.min(100,star+15);document.getElementById('feedback').textContent=grade+' • '+(combo)+' COMBO';document.getElementById('game').style.transform=grade==='PERFECT'?'translateX(2px)':'none';setTimeout(()=>document.getElementById('game').style.transform='none',50);renderHud()}
+function activateStar(){if(star>=50&&!starOn){star-=50;starOn=true;document.getElementById('game').style.filter='brightness(1.5) saturate(1.7)';setTimeout(()=>{starOn=false;document.getElementById('game').style.filter='none'},8000);renderHud()}}
+function renderHud(){document.getElementById('score').textContent=Math.floor(score);document.getElementById('combo').textContent=combo;document.getElementById('acc').textContent=(hits+misses?Math.round(hits/(hits+misses)*100):100)+'%';document.getElementById('star').textContent=star+'%'}
+function visualize(){if(!analyser)return;let data=new Uint8Array(analyser.frequencyBinCount);analyser.getByteFrequencyData(data);let bass=data.slice(0,8).reduce((a,b)=>a+b,0)/8/255,mid=data.slice(8,30).reduce((a,b)=>a+b,0)/22/255,high=data.slice(30).reduce((a,b)=>a+b,0)/data.slice(30).length/255;document.getElementById('visual').style.opacity=(.08+bass*.5).toString();document.getElementById('visual').style.background=`radial-gradient(circle at 50% 80%, rgba(255,53,211,${bass}), transparent 55%),radial-gradient(circle at 20% 30%,rgba(57,255,135,${high}),transparent 40%),radial-gradient(circle at 80% 20%,rgba(255,232,74,${mid}),transparent 45%)`}
+let canvas=document.getElementById('editorCanvas'),g=canvas.getContext('2d');
+function drawEditor(){let dur=20,bpm=+document.getElementById('bpm').value||120;g.clearRect(0,0,canvas.width,canvas.height);g.fillStyle='#090814';g.fillRect(0,0,canvas.width,canvas.height);for(let l=0;l<5;l++){let x=l*200;g.fillStyle=COLORS[l]+'18';g.fillRect(x,0,200,300);g.strokeStyle='#ffffff20';g.strokeRect(x,0,200,300);g.fillStyle=COLORS[l];g.font='bold 20px sans-serif';g.fillText(KEYS[l],x+90,25)}let beat=60000/bpm;for(let t=0;t<dur*1000;t+=beat){let x=t/(dur*1000)*canvas.width;g.strokeStyle='#ffffff28';g.beginPath();g.moveTo(x,0);g.lineTo(x,300);g.stroke()}chart.notes.forEach(n=>{if(n.time<0||n.time>dur*1000)return;let x=n.lane*200+100,y=n.time/(dur*1000)*300;g.fillStyle=COLORS[n.lane];g.shadowColor=COLORS[n.lane];g.shadowBlur=12;g.beginPath();g.arc(x,y,10,0,Math.PI*2);g.fill();g.shadowBlur=0})}
+canvas.onclick=e=>{let r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*canvas.width,y=(e.clientY-r.top)/r.height*canvas.height;let lane=Math.min(4,Math.floor(x/200)),time=Math.round(y/300*(+document.getElementById('duration').value*1000));chart.notes.push({time:time+ +document.getElementById('offset').value,lane});chart.notes.sort((a,b)=>a.time-b.time);drawEditor()};
+['bpm','duration','offset'].forEach(id=>document.getElementById(id).oninput=drawEditor);
+function undo(){chart.notes.pop();drawEditor()}function clearChart(){chart.notes=[];drawEditor()}
+function exportChart(){chart.title=document.getElementById('title').value;chart.artist=document.getElementById('artist').value;chart.bpm=+document.getElementById('bpm').value;chart.offset=+document.getElementById('offset').value;let blob=new Blob([JSON.stringify(chart,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(chart.title.replace(/[^a-z0-9]/gi,'_')||'chart')+'.her';a.click();URL.revokeObjectURL(url)}
+document.getElementById('editFile').onchange=async e=>{try{chart=JSON.parse(await e.target.files[0].text());document.getElementById('title').value=chart.title||'';document.getElementById('artist').value=chart.artist||'';document.getElementById('bpm').value=chart.bpm||120;document.getElementById('offset').value=chart.offset||0;drawEditor()}catch{alert('Chart inválida')}};
+drawEditor();
+</script></body></html>
