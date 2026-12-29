@@ -261,10 +261,16 @@
       </div>
     </div>
 
+    <!-- CONTAGEM REGRESSIVA 3, 2, 1 -->
+    <div id="countdown" class="hidden-view pointer-events-none fixed inset-0 z-30 flex items-center justify-center">
+      <span id="countdown-num" class="text-[9rem] leading-none font-black text-yellow-300 drop-shadow-[0_6px_24px_rgba(0,0,0,0.95)]"></span>
+    </div>
+
     <!-- MENU DE PAUSA -->
     <div id="pause-modal" class="hidden-view fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4">
       <div class="neon-card rounded-3xl p-6 w-full max-w-xs text-center flex flex-col gap-3">
         <h2 class="text-2xl font-black text-white">Pausado</h2>
+        <p id="pause-penalty" class="text-sm font-bold text-rose-300"></p>
         <button id="btn-pause-resume" class="btn-arcade py-3 rounded-2xl font-bold bg-emerald-500 text-slate-950">Continuar</button>
         <button id="btn-pause-restart" class="btn-arcade py-3 rounded-2xl font-bold bg-fuchsia-600 text-white">Reiniciar</button>
         <button id="btn-pause-menu" class="btn-arcade py-3 rounded-2xl font-bold bg-white/10 text-slate-200 border border-white/15">Voltar</button>
@@ -292,6 +298,7 @@
           <span>Combo Máx: <strong id="res-maxcombo" class="text-white">0</strong></span>
           <span>Precisão: <strong id="res-accuracy" class="text-emerald-300">0%</strong></span>
         </div>
+        <div id="res-penalty" class="text-xs font-bold text-rose-300"></div>
         <div id="res-save" class="text-xs text-cyan-300"></div>
         <div class="flex gap-2">
           <button id="btn-res-replay" class="btn-arcade flex-1 py-3 rounded-2xl font-bold bg-fuchsia-600 text-white">Jogar Novamente</button>
@@ -391,7 +398,7 @@
       <label class="flex flex-col"><span class="text-slate-400">Título</span><input id="ed-title" type="text" value="Minha Chart" class="bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-white" /></label>
       <label class="flex flex-col"><span class="text-slate-400">Artista</span><input id="ed-artist" type="text" value="Desconhecido" class="bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-white" /></label>
       <label class="flex flex-col"><span class="text-slate-400">BPM</span><input id="ed-bpm" type="number" min="40" max="320" value="128" class="bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-white" /></label>
-      <label class="flex flex-col"><span class="text-slate-400">Offset (ms)</span><input id="ed-offset" type="number" value="0" class="bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-white" /></label>
+      <label class="flex flex-col"><span class="text-slate-400">Offset no jogo (ms)</span><input id="ed-offset" type="number" value="0" class="bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-white" /></label>
       <label class="flex flex-col col-span-2 sm:col-span-1"><span class="text-slate-400">Dificuldade</span>
         <select id="ed-difficulty" class="bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-white">
           <option>Fácil</option>
@@ -438,6 +445,16 @@
         <button id="btn-ed-delete" class="px-2 py-1 rounded-lg bg-rose-500/20 text-rose-200 border border-rose-400/30" title="Excluir nota selecionada (Delete)">🗑</button>
         <button id="btn-ed-clear" class="btn-arcade px-2.5 py-1 rounded-lg bg-rose-700/80 hover:bg-rose-600 text-white font-bold">Limpar toda a chart</button>
       </div>
+    </div>
+
+    <!-- Alinhamento do metrônomo/grade com o MP3 -->
+    <div class="shrink-0 bg-[#130f24] border-b border-white/10 px-3 py-1.5 flex flex-wrap items-center gap-2 text-xs">
+      <span class="text-yellow-200 font-bold">🎯 1º tempo (ms)</span>
+      <input id="ed-beat-offset" type="number" step="1" value="0" class="w-24 bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-white" />
+      <button id="btn-beat-minus" class="btn-arcade px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 font-bold">−10</button>
+      <button id="btn-beat-plus" class="btn-arcade px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 font-bold">+10</button>
+      <button id="btn-beat-mark" class="btn-arcade px-2.5 py-1 rounded-lg bg-yellow-500/20 border border-yellow-400/40 text-yellow-200 font-bold" title="Tecla M">📍 Marcar posição atual (M)</button>
+      <label class="flex items-center gap-1 cursor-pointer"><input id="ed-beat-move" type="checkbox" class="accent-yellow-400" /><span>Mover as notas junto</span></label>
     </div>
 
     <!-- Seeker + Zoom -->
@@ -1121,6 +1138,16 @@
     let shakeY = 0;
     let hitSparkTimer = 0;
     let firedPopups = new Set();
+
+    // Penalidade por pausa (ajuste os valores aqui)
+    const PAUSE_PENALTY = 100000;       // 1ª, 2ª e 3ª pausa
+    const PAUSE_PENALTY_HEAVY = 300000; // da 4ª pausa em diante
+    const FREE_HEAVY_LIMIT = 3;
+    let pauseCount = 0;
+    let penalty = 0;
+    let countdownToken = 0;
+    const finalScore = () => Math.max(0, score - penalty);
+    const penaltyFor = (n) => (n > FREE_HEAVY_LIMIT ? PAUSE_PENALTY_HEAVY : PAUSE_PENALTY);
     const POPUP_MILESTONES = [67, 100, 200, 300, 450];
 
     function resizeGameCanvas() {
@@ -1174,6 +1201,8 @@
       })).sort((a, b) => a.time - b.time || a.lane - b.lane);
 
       resetStems(activeChart.stems);
+      pauseCount = 0;
+      penalty = 0;
       score = 0;
       combo = 0;
       maxCombo = 0;
@@ -1192,11 +1221,55 @@
       resizeGameCanvas();
       dsp.connectMediaElement(gameAudio);
       gameAudio.currentTime = 0;
-      gameAudio.play().catch(() => {
-        showToast("Toque na tela para iniciar o áudio.");
-      });
+      startCountdown();
+      unlockAudio();
+    }
 
+    // Libera o áudio dentro do toque do jogador (exigência de navegadores móveis)
+    function unlockAudio() {
+      const token = countdownToken;
+      gameAudio.muted = true;
+      gameAudio.play().then(() => {
+        if (token === countdownToken && gameState === "countdown") {
+          gameAudio.pause();
+          gameAudio.currentTime = 0;
+        }
+        gameAudio.muted = false;
+      }).catch(() => { gameAudio.muted = false; });
+    }
+
+    // 3, 2, 1... e só então a música toca (no início e ao despausar)
+    function startCountdown() {
+      const token = ++countdownToken;
+      gameState = "countdown";
+      cancelAnimationFrame(rafId);
+      $("countdown").classList.remove("hidden-view");
+      renderGameScene(getSongTimeMs(), 0);
+      let n = 3;
+      const tick = () => {
+        if (token !== countdownToken || gameState !== "countdown") return;
+        if (n === 0) return beginPlaying();
+        $("countdown-num").textContent = n--;
+        setTimeout(tick, 1000);
+      };
+      tick();
+    }
+
+    function cancelCountdown() {
+      countdownToken++;
+      $("countdown").classList.add("hidden-view");
+    }
+
+    function beginPlaying() {
+      $("countdown").classList.add("hidden-view");
       gameState = "playing";
+      gameAudio.muted = false;
+      gameAudio.play().catch(() => {
+        // Se o navegador bloquear, pausa sem cobrar penalidade
+        gameState = "paused";
+        $("pause-penalty").textContent = "Toque em Continuar para liberar o áudio.";
+        $("pause-modal").classList.remove("hidden-view");
+      });
       lastFrameTime = performance.now();
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(gameLoop);
@@ -1206,19 +1279,23 @@
       if (gameState !== "playing") return;
       gameState = "paused";
       gameAudio.pause();
+      pauseCount++;
+      const cost = penaltyFor(pauseCount);
+      penalty += cost;
+      $("pause-penalty").textContent =
+        `Pausa ${pauseCount}: -${cost.toLocaleString("pt-BR")} pontos. Próxima: -${penaltyFor(pauseCount + 1).toLocaleString("pt-BR")}.`;
+      updateHUD();
       $("pause-modal").classList.remove("hidden-view");
     }
 
     function resumeGame() {
       if (gameState !== "paused") return;
       $("pause-modal").classList.add("hidden-view");
-      gameState = "playing";
-      gameAudio.play().catch(() => {});
-      lastFrameTime = performance.now();
-      rafId = requestAnimationFrame(gameLoop);
+      startCountdown();
     }
 
     function returnToMenu() {
+      cancelCountdown();
       gameAudio.pause();
       gameState = "menu";
       cancelAnimationFrame(rafId);
@@ -1239,7 +1316,10 @@
 
       $("res-title").textContent = activeChart.title || "Música Concluída";
       $("res-artist").textContent = activeChart.artist || "";
-      $("res-score").textContent = score.toLocaleString("pt-BR");
+      $("res-score").textContent = finalScore().toLocaleString("pt-BR");
+      $("res-penalty").textContent = pauseCount
+        ? `${pauseCount} pausa(s): -${penalty.toLocaleString("pt-BR")} pontos`
+        : "";
       $("res-perfect").textContent = stats.perfect;
       $("res-good").textContent = stats.good;
       $("res-ok").textContent = stats.ok;
@@ -1259,7 +1339,7 @@
     }
 
     function updateHUD() {
-      $("hud-score").textContent = score.toLocaleString("pt-BR");
+      $("hud-score").textContent = finalScore().toLocaleString("pt-BR");
       $("hud-combo").textContent = combo;
       const effMult = specialActive ? mult * 2 : mult;
       $("hud-mult").textContent = `${effMult}x`;
@@ -1625,11 +1705,12 @@
       const bpm = Number(activeChart.bpm) || 120;
       const beatMs = 60000 / bpm;
       const approachMs = 1750 / settings.noteSpeed;
-      const firstBeat = Math.floor(songMs / beatMs);
+      const beatStart = Number(activeChart.beatOffsetMs) || 0;
+      const firstBeat = Math.max(0, Math.floor((songMs - beatStart) / beatMs));
       ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
       ctx.lineWidth = 1.5;
       for (let b = firstBeat; b < firstBeat + 12; b++) {
-        const bTime = b * beatMs;
+        const bTime = beatStart + b * beatMs;
         const depth = 1 - (bTime - songMs) / approachMs;
         if (depth < 0 || depth > 1.08) continue;
         const pL = projectLanePoint(0, depth);
@@ -1781,6 +1862,27 @@
     let edLastBeat = -1;
     let edRafId = 0;
 
+    // Posição (ms) do 1º tempo da música dentro do áudio
+    let edBeatOffset = 0;
+    function setBeatOffset(value, moveNotes = $("ed-beat-move").checked) {
+      const next = Math.max(0, Math.round(Number(value) || 0));
+      const delta = next - edBeatOffset;
+      if (delta && moveNotes && edNotes.length) {
+        edPushUndo();
+        edNotes.forEach((n) => { n.time = Math.max(0, n.time + delta); });
+      }
+      edBeatOffset = next;
+      edLastBeat = -1;
+      $("ed-beat-offset").value = next;
+    }
+    $("ed-beat-offset").addEventListener("change", (e) => setBeatOffset(e.target.value));
+    $("btn-beat-minus").addEventListener("click", () => setBeatOffset(edBeatOffset - 10));
+    $("btn-beat-plus").addEventListener("click", () => setBeatOffset(edBeatOffset + 10));
+    $("btn-beat-mark").addEventListener("click", () => {
+      setBeatOffset(edAudio.currentTime * 1000);
+      showToast(`1º tempo marcado em ${edBeatOffset} ms`);
+    });
+
     function edPushUndo() {
       edUndoStack.push(JSON.stringify(edNotes));
       if (edUndoStack.length > 60) edUndoStack.shift();
@@ -1812,7 +1914,7 @@
       if (snap === 0) return Math.max(0, Math.round(ms));
       const bpm = Math.max(40, Number($("ed-bpm").value) || 120);
       const stepMs = (60000 / bpm) * (4 / snap);
-      return Math.max(0, Math.round(ms / stepMs) * stepMs);
+      return Math.max(0, Math.round(edBeatOffset + Math.round((ms - edBeatOffset) / stepMs) * stepMs));
     }
 
     function edComputeWaveform(arrayBuffer) {
@@ -1840,6 +1942,7 @@
     }
 
     function openEditor(loadFromActive = false) {
+      cancelCountdown();
       gameAudio.pause();
       gameState = "editor";
       cancelAnimationFrame(rafId);
@@ -1868,6 +1971,7 @@
       edAudioBase64 = ch.audioBase64 || "";
       edAudioMime = ch.audioMime || "audio/mpeg";
       edAudioName = ch.audioName || "audio.mp3";
+      setBeatOffset(ch.beatOffsetMs || 0, false);
       edStems = ch.stems || null;
       edCover = ch.cover || "";
       updateStemsButton();
@@ -1897,6 +2001,7 @@
         audioMime: edAudioMime,
         audioName: edAudioName,
         audioBase64: edAudioBase64,
+        beatOffsetMs: edBeatOffset,
         stems: edStems || undefined,
         cover: edCover || undefined,
         notes: [...edNotes].sort((a, b) => a.time - b.time || a.lane - b.lane)
@@ -1915,12 +2020,12 @@
       ectx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
-    function edPlayMetronomeClick() {
+    function edPlayMetronomeClick(accent) {
       try {
         dsp.ensureContext();
         const osc = dsp.ctx.createOscillator();
         const gain = dsp.ctx.createGain();
-        osc.frequency.value = 880;
+        osc.frequency.value = accent ? 1320 : 880; // 1º tempo do compasso soa mais agudo
         gain.gain.setValueAtTime(0.08, dsp.ctx.currentTime);
         gain.gain.exponentialRampToValueAtTime(0.001, dsp.ctx.currentTime + 0.05);
         osc.connect(gain);
@@ -1944,10 +2049,10 @@
         $("ed-seeker").value = Math.round((curSec / durSec) * 1000);
         if ($("ed-metronome").checked) {
           const bpm = Math.max(40, Number($("ed-bpm").value) || 120);
-          const beatIdx = Math.floor(curSec / (60 / bpm));
-          if (beatIdx !== edLastBeat) {
+          const beatIdx = Math.floor((curSec - edBeatOffset / 1000) / (60 / bpm));
+          if (beatIdx >= 0 && beatIdx !== edLastBeat) {
             edLastBeat = beatIdx;
-            edPlayMetronomeClick();
+            edPlayMetronomeClick(beatIdx % 4 === 0);
           }
         }
       }
@@ -1986,11 +2091,12 @@
       const beatSec = 60 / bpm;
       const startSec = Math.max(0, curSec - playheadX / pxPerSec);
       const endSec = curSec + (w - playheadX) / pxPerSec;
-      const firstBeat = Math.floor(startSec / beatSec);
+      const offSec = edBeatOffset / 1000;
+      const firstBeat = Math.max(0, Math.floor((startSec - offSec) / beatSec));
       ectx.strokeStyle = "rgba(255,255,255,0.14)";
       ectx.lineWidth = 1;
-      for (let b = firstBeat; b * beatSec <= endSec; b++) {
-        const x = playheadX + (b * beatSec - curSec) * pxPerSec;
+      for (let b = firstBeat; offSec + b * beatSec <= endSec; b++) {
+        const x = playheadX + (offSec + b * beatSec - curSec) * pxPerSec;
         ectx.strokeStyle = b % 4 === 0 ? "rgba(250,204,21,0.35)" : "rgba(255,255,255,0.1)";
         ectx.beginPath();
         ectx.moveTo(x, 0);
@@ -2199,6 +2305,7 @@
       const file = e.target.files[0];
       if (!file) return;
       edStems = null; // áudio novo invalida a análise anterior
+      setBeatOffset(0, false);
       updateStemsButton();
       edAudioName = file.name;
       edAudioMime = file.type || "audio/mpeg";
@@ -2236,6 +2343,7 @@
     $("btn-ed-play").addEventListener("click", () => {
       if (edAudio.paused) {
         edAudio.playbackRate = Number($("ed-speed").value) || 1;
+        edLastBeat = -1;
         edAudio.play().catch(() => showToast("Importe um áudio primeiro."));
         $("btn-ed-play").textContent = "❚❚ Pause";
       } else {
@@ -2352,11 +2460,12 @@
         }
         const lane = settings.keys.indexOf(e.code);
         if (lane >= 0) edRecLaneDown(lane);
+        else if (e.code === "KeyM") $("btn-beat-mark").click();
       }
     });
 
     window.addEventListener("keyup", (e) => {
-      if (gameState === "playing") {
+      if (gameState === "playing" || gameState === "paused" || gameState === "countdown") {
         const lane = settings.keys.indexOf(e.code);
         if (lane >= 0) handleLaneRelease(lane);
       } else if (gameState === "editor") {
@@ -2429,7 +2538,7 @@
     });
 
     window.addEventListener("resize", () => {
-      if (gameState === "playing" || gameState === "paused") resizeGameCanvas();
+      if (["playing", "paused", "countdown"].includes(gameState)) resizeGameCanvas();
       if (gameState === "editor") resizeEditorCanvas();
     });
 
@@ -2901,7 +3010,7 @@
         p_song_id: currentSong.id,
         p_title: currentSong.title,
         p_artist: currentSong.artist,
-        p_score: score,
+        p_score: finalScore(),
         p_accuracy: accuracy,
         p_max_combo: maxCombo,
         p_full_combo: fullCombo
