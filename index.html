@@ -634,7 +634,7 @@
     const DEFAULT_SETTINGS = {
       keys: ["KeyA", "KeyS", "KeyJ", "KeyK", "KeyL"],
       specialKey: "Space",
-      quality: "high", // low | medium | high
+      quality: IS_MOBILE ? "low" : "high", // Mobile prioriza 60 FPS; desktop prioriza nitidez
       noteSpeed: 1.6,
       offsetMs: 0,
       motionBlur: true,
@@ -1305,7 +1305,7 @@
       const w = window.innerWidth;
       const h = window.innerHeight;
       const rawDpr = window.devicePixelRatio || 1;
-      const cap = settings.quality === "low" ? 1 : settings.quality === "medium" ? (IS_MOBILE ? 1.25 : 1.5) : (IS_MOBILE ? 1.5 : 2);
+      const cap = IS_MOBILE ? 1 : (settings.quality === "low" ? 1 : settings.quality === "medium" ? 1.5 : 2);
       const dpr = Math.min(rawDpr, cap);
       gameCanvas.width = Math.floor(w * dpr);
       gameCanvas.height = Math.floor(h * dpr);
@@ -3573,149 +3573,4 @@
       g.setTransform(k, 0, 0, k, 24 * k, 24 * k);
       g.globalCompositeOperation = "source-over";
       g.fillStyle = "#06040d";
-      g.fillRect(-24, -24, m.w + 48, m.h + 48);
-
-      const bassGlow = 0.06 + dsp.bassSmooth * 0.2 + dsp.kickPulse * 0.3;
-      const bg = g.createRadialGradient(m.cx, m.topY + 40, 20, m.cx, m.h * 0.45, Math.max(m.w, m.h) * 0.7);
-      bg.addColorStop(0, rgba(palette.bass, bassGlow));
-      bg.addColorStop(0.5, rgba(palette.bass, bassGlow * 0.4));
-      bg.addColorStop(1, "rgba(6, 4, 13, 0)");
-      g.fillStyle = bg;
-      g.fillRect(-24, -24, m.w + 48, m.h + 48);
-
-      g.globalCompositeOperation = "lighter";
-      drawStageLights(g, m, songMs, palette);
-
-      if (!low && !IS_MOBILE) {
-        // Bloom (só no computador): reduz a cena e soma de volta
-        const small = fitCanvas(bloomA, Math.max(1, w >> 3), Math.max(1, h >> 3));
-        small.drawImage(sceneCanvas, 0, 0, bloomA.width, bloomA.height);
-        g.setTransform(1, 0, 0, 1, 0, 0);
-        g.globalAlpha = 0.28 + dsp.kickPulse * 0.22;
-        g.drawImage(bloomA, 0, 0, w, h);
-        g.globalAlpha = 1;
-      }
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.globalCompositeOperation = "source-over";
-      g.drawImage(shadeCanvas, 0, 0, w, h);
-      return sceneCanvas;
-    }
-
-    function drawStageLights(g, m, songMs, palette) {
-      const low = settings.quality === "low";
-      const t = songMs * 0.001;
-      const rig = m.h * 0.07;
-
-      // Refletores de fundo: pulsam no bumbo e no grave
-      const back = 0.07 + dsp.bassSmooth * 0.14 + dsp.kickPulse * 0.38;
-      const count = low || IS_MOBILE ? 2 : 4;
-      for (let i = 0; i < count; i++) {
-        const x = m.w * (0.14 + (0.72 * i) / (count - 1));
-        const sway = Math.sin(t * 0.9 + i * 1.7) * m.w * 0.16;
-        drawBeam(g, x, rig, x + sway, m.h * 0.82, m.w * 0.07, palette.bass, back);
-        drawPool(g, x + sway, m.h * 0.82, m.w * 0.13, palette.bass, back * 0.7);
-      }
-
-      // Holofotes móveis laterais: seguem a voz
-      const voice = clamp(0.04 + dsp.vocalSmooth * 0.48, 0, 0.5);
-      for (const side of [-1, 1]) {
-        const x = m.cx + side * m.w * 0.46;
-        const tx = m.cx + side * m.w * 0.2 - side * Math.sin(t * 1.7) * m.w * 0.24;
-        const ty = m.h * (0.66 + Math.cos(t * 1.1 + side) * 0.08);
-        drawBeam(g, x, rig * 1.8, tx, ty, m.w * 0.09 + 20, palette.vocal, voice);
-        drawPool(g, tx, ty, m.w * 0.16 + 30, palette.vocal, voice * 0.75);
-      }
-
-      // Caixa: clarão e lasers
-      if (dsp.snarePulse > 0.08) {
-        const a = dsp.snarePulse;
-        const flash = g.createRadialGradient(m.cx, m.topY, 0, m.cx, m.topY, Math.max(m.w, m.h) * 0.75);
-        flash.addColorStop(0, rgba(palette.snare, a * 0.42));
-        flash.addColorStop(1, rgba(palette.snare, 0));
-        g.fillStyle = flash;
-        g.fillRect(0, 0, m.w, m.h);
-        g.strokeStyle = rgba(palette.snare, a * 0.9);
-        g.lineWidth = low ? 5 : 4;
-        g.beginPath();
-        const fan = low ? 2 : 4;
-        for (let i = 1; i <= fan; i++) {
-          const y = m.h * (0.12 + i * 0.11 + (1 - a) * 0.08);
-          g.moveTo(m.cx, m.topY);
-          g.lineTo(0, y);
-          g.moveTo(m.cx, m.topY);
-          g.lineTo(m.w, y);
-        }
-        g.stroke();
-      }
-    }
-
-    // Oclusão de ambiente: cantos escuros e sombra onde a pista encontra o palco
-    function drawAmbientOcclusion(ctx, m) {
-      const vignette = ctx.createRadialGradient(m.cx, m.h * 0.48, Math.min(m.w, m.h) * 0.35, m.cx, m.h * 0.48, Math.max(m.w, m.h) * 0.75);
-      vignette.addColorStop(0, "rgba(0,0,0,0)");
-      vignette.addColorStop(1, "rgba(0,0,0,0.68)");
-      ctx.fillStyle = vignette;
-      ctx.fillRect(-30, -30, m.w + 60, m.h + 60);
-      ctx.fillStyle = "rgba(0,0,0,0.13)";
-      for (let i = 1; i <= 5; i++) {
-        const top = i * 3, bottom = i * 9;
-        ctx.beginPath();
-        ctx.moveTo(m.cx - m.topW * 0.5 - top, m.topY - i);
-        ctx.lineTo(m.cx + m.topW * 0.5 + top, m.topY - i);
-        ctx.lineTo(m.cx + m.bottomW * 0.5 + bottom, m.h);
-        ctx.lineTo(m.cx - m.bottomW * 0.5 - bottom, m.h);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-
-    // ---------- Editor: paleta e letra ----------
-    let edLyrics = [];
-
-    function edSetPalette(p) {
-      const palette = readPalette(p);
-      for (const key of Object.keys(DEFAULT_PALETTE)) $(`ed-color-${key}`).value = palette[key];
-      const match = Object.keys(PALETTES).find((name) => Object.keys(palette).every((k) => PALETTES[name][k] === palette[k]));
-      $("ed-palette").value = match || "";
-    }
-    const edGetPalette = () => readPalette(Object.fromEntries(
-      Object.keys(DEFAULT_PALETTE).map((k) => [k, $(`ed-color-${k}`).value])
-    ));
-    function edSetLyrics(lines) {
-      edLyrics = Array.isArray(lines)
-        ? lines.filter((l) => Number.isFinite(l?.time) && typeof l.text === "string")
-        : [];
-      const verses = edLyrics.filter((l) => l.text).length;
-      $("ed-lrc-status").textContent = verses ? `${verses} versos vinculados` : "Sem letra";
-    }
-
-    for (const name of Object.keys(PALETTES)) $("ed-palette").add(new Option(name, name));
-    $("ed-palette").add(new Option("Personalizada", ""));
-    $("ed-palette").addEventListener("change", (e) => { if (PALETTES[e.target.value]) edSetPalette(PALETTES[e.target.value]); });
-    for (const key of Object.keys(DEFAULT_PALETTE)) {
-      $(`ed-color-${key}`).addEventListener("input", () => edSetPalette(edGetPalette()));
-    }
-    $("btn-ed-lrc").addEventListener("click", () => $("ed-lrc-input").click());
-    $("ed-lrc-input").addEventListener("change", async (e) => {
-      const file = e.target.files[0];
-      e.target.value = "";
-      if (!file) return;
-      const bytes = await file.arrayBuffer();
-      let text;
-      try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
-      catch { text = new TextDecoder("windows-1252").decode(bytes); } // acentos salvos em ANSI
-      const lines = parseLrc(text);
-      if (!lines.some((l) => l.text)) return showToast("Nenhum verso com tempo [mm:ss.xx] no arquivo.");
-      edSetLyrics(lines);
-      showToast("Letra vinculada! Ela vai dentro do .her.");
-    });
-    $("btn-ed-lrc-clear").addEventListener("click", () => edSetLyrics([]));
-    edSetPalette(DEFAULT_PALETTE);
-
-    // Inicialização
-    initSprites();
-    applyKeyLabelsToUI();
-  })();
-  </script>
-</body>
-</html>
+      
