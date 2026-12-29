@@ -473,6 +473,7 @@
       <button id="btn-online-back" class="btn-arcade px-3 py-1.5 rounded-xl bg-white/10 font-bold">← Menu</button>
       <span class="font-black text-base text-fuchsia-300 mr-auto">Músicas Online</span>
       <span id="online-user" class="text-cyan-300 font-bold"></span>
+      <button id="btn-ranking" class="btn-arcade px-3 py-1.5 rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 font-bold">🏆 Ranking global</button>
       <button id="btn-request" class="btn-arcade px-3 py-1.5 rounded-xl bg-yellow-500/20 border border-yellow-400/40 text-yellow-200 font-bold">Pedir músicas</button>
       <button id="btn-refresh" class="btn-arcade px-3 py-1.5 rounded-xl bg-white/10 font-bold">Atualizar</button>
       <button id="btn-logout" class="btn-arcade px-3 py-1.5 rounded-xl bg-rose-500/20 text-rose-200 font-bold">Sair</button>
@@ -496,6 +497,23 @@
       <button type="button" id="btn-auth-cancel" class="text-xs text-slate-400">Cancelar</button>
       <p class="text-[11px] text-slate-400">Não há recuperação de senha: guarde a sua.</p>
     </form>
+  </div>
+
+  <!-- Ranking global -->
+  <div id="ranking-modal" class="hidden-view fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+    <div class="neon-card rounded-3xl p-5 w-full max-w-md max-h-[90vh] flex flex-col gap-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xl font-black">🏆 Ranking global</h2>
+        <button id="btn-rank-close" class="text-slate-400 p-1" aria-label="Fechar">✕</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-sm">
+        <button id="btn-rank-general" class="btn-arcade py-2 rounded-xl font-bold">Ranking geral</button>
+        <button id="btn-rank-song" class="btn-arcade py-2 rounded-xl font-bold">Por música</button>
+      </div>
+      <select id="rank-song" class="hidden-view w-full bg-slate-900 border border-white/20 rounded-xl px-3 py-2 text-white text-sm"></select>
+      <p id="rank-status" class="text-xs text-center text-slate-300"></p>
+      <div id="rank-list" class="overflow-y-auto custom-scroll space-y-1 text-sm"></div>
+    </div>
   </div>
 
   <!-- Pedir músicas -->
@@ -2756,9 +2774,11 @@
     // Nome do arquivo: "Artista - Título.her" + capa "Artista - Título.jpg"
     function buildSongs(files) {
       const covers = new Map();
+      // Ignora maiúsculas, acentos, espaços/traços e extensão repetida (ex.: .her.jpg, .jpg.jpg)
+      const key = (name) => name.replace(/(\.(her|json|jpe?g|jfif|png|webp|gif))+$/i, "")
+        .normalize("NFD").replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
       for (const f of files) {
-        const m = f.name.match(/^(.*)\.(jpe?g|png|webp)$/i);
-        if (m) covers.set(m[1].toLowerCase(), f.id);
+        if (/\.(jpe?g|jfif|png|webp|gif)$/i.test(f.name.trim())) covers.set(key(f.name.trim()), f.id);
       }
       return files
         .filter((f) => /\.her$/i.test(f.name))
@@ -2769,7 +2789,7 @@
             id: f.id,
             artist: cut > 0 ? base.slice(0, cut) : "Desconhecido",
             title: cut > 0 ? base.slice(cut + 3) : base,
-            coverId: covers.get(base.toLowerCase()) || null
+            coverId: covers.get(key(f.name)) || null
           };
         })
         .sort((a, b) => a.title.localeCompare(b.title, "pt-BR"));
@@ -2811,6 +2831,12 @@
           const img = el("img", "w-full h-full object-cover");
           img.alt = `Capa de ${song.title}`;
           img.onload = () => { cover.textContent = ""; cover.appendChild(img); };
+          img.referrerPolicy = "strict-origin-when-cross-origin";
+          img.onerror = () => {
+            img.onerror = null; // tenta uma vez pela miniatura do Drive
+            img.referrerPolicy = "no-referrer";
+            img.src = `https://drive.google.com/thumbnail?id=${song.coverId}&sz=w500`;
+          };
           img.src = driveMedia(song.coverId);
         }
         const best = bestScores.get(song.id);
@@ -2882,6 +2908,60 @@
       });
       label.textContent = error ? `Placar não salvo: ${error.message}` : "Placar salvo na sua conta ✓";
     }
+
+    // ---------- Ranking global ----------
+    let rankMode = "general";
+    let rankRequest = 0;
+
+    function openRanking() {
+      const select = $("rank-song");
+      select.textContent = "";
+      for (const song of songs) select.add(new Option(`${song.title} — ${song.artist}`, song.id));
+      show("ranking-modal", true);
+      loadRanking("general");
+    }
+
+    async function loadRanking(mode) {
+      rankMode = mode;
+      const request = ++rankRequest; // ignora respostas antigas
+      const on = "btn-arcade py-2 rounded-xl font-bold bg-fuchsia-600 text-white";
+      const off = "btn-arcade py-2 rounded-xl font-bold bg-white/10 text-slate-300";
+      $("btn-rank-general").className = mode === "general" ? on : off;
+      $("btn-rank-song").className = mode === "song" ? on : off;
+      show("rank-song", mode === "song" && songs.length > 0);
+      const list = $("rank-list");
+      const status = $("rank-status");
+      list.textContent = "";
+      if (mode === "song" && !songs.length) return (status.textContent = "Nenhuma música na biblioteca.");
+      status.textContent = "Carregando...";
+      const { data, error } = mode === "general"
+        ? await sb.rpc("ranking_geral")
+        : await sb.rpc("ranking_musica", { p_song_id: $("rank-song").value });
+      if (request !== rankRequest) return;
+      if (error) return (status.textContent = `Ranking indisponível: ${error.message}`);
+      status.textContent = data.length
+        ? (mode === "general" ? "Soma do melhor placar em cada música" : "Melhor placar de cada jogador")
+        : "Ainda não há pontuações.";
+      for (const r of data) {
+        const row = el("div", `flex items-center gap-2 rounded-xl px-3 py-2 ${r.eh_voce ? "bg-yellow-500/25 border border-yellow-400/50" : "bg-white/5"}`);
+        const detail = mode === "general"
+          ? `${r.musicas} música(s)`
+          : `${Number(r.accuracy)}%${r.full_combo ? " • FC" : ""}`;
+        row.append(
+          el("span", "w-8 font-black text-fuchsia-300", ["🥇", "🥈", "🥉"][r.pos - 1] || `${r.pos}º`),
+          el("span", "flex-1 truncate font-bold", r.eh_voce ? `${r.username} (você)` : r.username),
+          el("span", "text-[11px] text-slate-400", detail),
+          el("span", "tabular-nums font-black text-yellow-300", Number(r.total).toLocaleString("pt-BR"))
+        );
+        list.appendChild(row);
+      }
+    }
+
+    $("btn-ranking").addEventListener("click", openRanking);
+    $("btn-rank-close").addEventListener("click", () => show("ranking-modal", false));
+    $("btn-rank-general").addEventListener("click", () => loadRanking("general"));
+    $("btn-rank-song").addEventListener("click", () => loadRanking("song"));
+    $("rank-song").addEventListener("change", () => loadRanking(rankMode));
 
     // ---------- Pedidos de músicas ----------
     async function loadRequests() {
