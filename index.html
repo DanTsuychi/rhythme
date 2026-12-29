@@ -22,8 +22,23 @@
     * {
       box-sizing: border-box;
       -webkit-tap-highlight-color: transparent;
+      -webkit-user-select: none; /* Safari iOS exige o prefixo */
       user-select: none;
+      -webkit-touch-callout: none;
     }
+    input, textarea { -webkit-user-select: text; user-select: text; }
+    #game-view, #game-view * { touch-action: none; }
+    html, body { overscroll-behavior: none; }
+    button { touch-action: manipulation; }
+    /* No celular o botão de especial sai de cima das pistas e vai para a lateral */
+    @media (pointer: coarse) {
+      #touch-special-btn {
+        position: fixed; right: 4px; width: 58px; height: 58px; padding: 0;
+        border-radius: 9999px; font-size: 0; z-index: 25;
+      }
+      #touch-special-btn::before { content: "★"; font-size: 28px; line-height: 1; }
+    }
+    #hud-judgment { text-shadow: 0 2px 8px rgba(0,0,0,0.9); }
 
     html, body {
       margin: 0;
@@ -198,7 +213,7 @@
       </div>
 
       <!-- INDICADOR DE ACERTO OBRIGATÓRIO LOGO ABAIXO DO PONTUADOR -->
-      <div id="hud-judgment" class="h-9 px-3 flex items-center text-xl sm:text-2xl font-black tracking-wider uppercase drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]"></div>
+      <div id="hud-judgment" class="h-9 px-3 flex items-center text-xl sm:text-2xl font-black tracking-wider uppercase"></div>
     </div>
 
     <!-- HUD SUPERIOR DIREITO: PROGRESSO, BARRA ESPECIAL E PAUSA -->
@@ -626,6 +641,7 @@
       showDebug: false
     };
 
+    const IS_MOBILE = window.matchMedia("(pointer: coarse)").matches;
     const HIT_WINDOWS = { perfect: 45, good: 95, ok: 145 };
 
     // Utilidades rápidas
@@ -930,8 +946,12 @@
         this.audioEl = el;
         this.connectedEl = el;
         const ctx = this.ctx;
-        this.source = ctx.createMediaElementSource(el);
+        this.source = el.output;
         this.source.connect(ctx.destination);
+        // Ligação, alarme ou troca de app interrompem o som: pausa o jogo junto
+        ctx.addEventListener("statechange", () => {
+          if (ctx.state !== "running" && gameState === "playing") pauseGame();
+        });
 
         const mkAnalyser = (fftSize = 256) => {
           const an = ctx.createAnalyser();
@@ -1090,6 +1110,36 @@
       sg.fillStyle = sgrad;
       sg.fillRect(0, 0, 96, 96);
       sprites.glowStar = sv;
+
+      // Nota completa em uma única imagem: 1 desenho por nota em vez de 5
+      const R = 64;
+      const build = (color, glow, star) => {
+        const cv = document.createElement("canvas");
+        cv.width = Math.round(R * 2.7);
+        cv.height = Math.round(R * 2.1);
+        const g = cv.getContext("2d");
+        const x = R * 1.35, y = R * 1.05, rh = R * 0.42;
+        const oval = (fill, ox, oy, rx, ry) => {
+          g.fillStyle = fill;
+          g.beginPath();
+          g.ellipse(ox, oy, rx, ry, 0, 0, Math.PI * 2);
+          g.fill();
+        };
+        oval("rgba(0,0,0,0.5)", x, y + rh * 0.55, R * 1.15, rh);
+        g.drawImage(glow, 0, 0, cv.width, cv.height);
+        oval(color, x, y, R, rh);
+        oval("#ffffff", x, y - rh * 0.14, R * 0.56, rh * 0.48);
+        if (star) {
+          g.fillStyle = "#111827";
+          g.font = `bold ${Math.round(R * 0.85)}px sans-serif`;
+          g.textAlign = "center";
+          g.textBaseline = "middle";
+          g.fillText("★", x, y);
+        }
+        return cv;
+      };
+      sprites.full = LANE_COLORS.map((c, i) => build(c.hex, sprites.notes[i], false));
+      sprites.fullStar = build("#facc15", sprites.glowStar, true);
     }
 
     // =========================================================================
@@ -1103,7 +1153,7 @@
     let particleCursor = 0;
 
     function spawnParticles(x, y, color, count = 8, speed = 220) {
-      if (settings.quality === "low") count = Math.ceil(count * 0.5);
+      if (settings.quality === "low" || IS_MOBILE) count = Math.ceil(count * 0.4);
       for (let i = 0; i < count; i++) {
         const p = particles[particleCursor];
         particleCursor = (particleCursor + 1) % MAX_PARTICLES;
@@ -1126,12 +1176,95 @@
     // =========================================================================
     const gameCanvas = $("game-canvas");
     const gctx = gameCanvas.getContext("2d", { alpha: false });
-    const gameAudio = new Audio();
-    gameAudio.crossOrigin = "anonymous";
-    gameAudio.preload = "auto";
+    // Música da partida via Web Audio: o <audio> do celular às vezes dizia "terminou" antes de tocar
+    // e tem um relógio impreciso. Aqui o arquivo é decodificado inteiro e tocado amostra a amostra.
+    const gameAudio = (() => {
+      let ready = null, buffer = null, node = null, output = null;
+      let offset = 0, startedAt = 0, finished = false, request = 0, version = 0;
+      const context = () => { dsp.ensureContext(); return dsp.ctx; };
+
+      function stop() {
+        if (!node) return;
+        node.onended = null;
+        try { node.stop(); } catch {}
+        node.disconnect();
+        node = null;
+      }
+      const position = () => offset + Math.max(0, context().currentTime - startedAt);
+
+      return {
+        playbackRate: 1,
+        seeking: false,
+        get output() { return output || (output = context().createGain()); },
+        get ready() { return ready || Promise.reject(new Error("sem áudio")); },
+        get readyState() { return buffer ? 4 : 0; },
+        get duration() { return buffer ? buffer.duration : 0; },
+        get paused() { return !node; },
+        get ended() { return finished; },
+        get currentTime() {
+          if (!node) return offset;
+          const c = context();
+          const latency = Math.min(c.outputLatency || c.baseLatency || 0, 0.25);
+          return Math.max(0, Math.min(position() - latency, buffer.duration));
+        },
+        set currentTime(value) {
+          request++;
+          stop();
+          offset = Math.max(0, value);
+          finished = false;
+        },
+        load(arrayBuffer) {
+          this.currentTime = 0;
+          buffer = null;
+          const mine = ++version;
+          if (!arrayBuffer) { ready = null; return; }
+          const c = context();
+          ready = new Promise((resolve, reject) => {
+            c.decodeAudioData(arrayBuffer, resolve, reject)?.catch(() => {});
+          }).then((decoded) => { if (mine === version) buffer = decoded; });
+          ready.catch(() => {});
+        },
+        // Chamar dentro de um toque/clique: é o que o iPhone exige para liberar o som
+        unlock() {
+          const c = context();
+          c.resume?.().catch(() => {});
+          const silent = c.createBufferSource();
+          silent.buffer = c.createBuffer(1, 1, c.sampleRate);
+          silent.connect(c.destination);
+          silent.start(0);
+        },
+        async play() {
+          const mine = ++request;
+          const c = context();
+          const resumed = c.resume?.().catch(() => {});
+          await this.ready;
+          await Promise.race([resumed, new Promise((r) => setTimeout(r, 600))]);
+          if (mine !== request || node) return;
+          if (c.state !== "running") throw new Error("áudio bloqueado");
+          finished = false;
+          node = c.createBufferSource();
+          node.buffer = buffer;
+          node.connect(this.output);
+          node.onended = () => {
+            offset = buffer.duration;
+            node = null;
+            finished = true;
+          };
+          startedAt = c.currentTime + 0.05;
+          node.start(startedAt, Math.min(offset, buffer.duration));
+        },
+        pause() {
+          request++;
+          if (!node) return;
+          offset = Math.min(position(), buffer.duration);
+          stop();
+        }
+      };
+    })();
+    // iPhone: toca mesmo com a chave de silencioso ligada
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
 
     let activeChart = null;
-    let activeAudioUrl = null;
     let gameState = "menu"; // menu | playing | paused | results | editor
     let rafId = 0;
     let lastFrameTime = 0;
@@ -1154,6 +1287,8 @@
     let shakeY = 0;
     let hitSparkTimer = 0;
     let firedPopups = new Set();
+    let dspDt = 0;
+    let hudTimeAt = 0;
 
     // Penalidade por pausa (ajuste os valores aqui)
     const PAUSE_PENALTY = 100000;       // 1ª, 2ª e 3ª pausa
@@ -1170,26 +1305,32 @@
       const w = window.innerWidth;
       const h = window.innerHeight;
       const rawDpr = window.devicePixelRatio || 1;
-      const dpr = settings.quality === "low" ? 1.0 : settings.quality === "medium" ? Math.min(rawDpr, 1.5) : Math.min(rawDpr, 2.0);
+      const cap = settings.quality === "low" ? 1 : settings.quality === "medium" ? (IS_MOBILE ? 1.25 : 1.5) : (IS_MOBILE ? 1.5 : 2);
+      const dpr = Math.min(rawDpr, cap);
       gameCanvas.width = Math.floor(w * dpr);
       gameCanvas.height = Math.floor(h * dpr);
       gameCanvas.style.width = `${w}px`;
       gameCanvas.style.height = `${h}px`;
       gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      metrics = computeTrackMetrics();
+      sceneFrame = 0;
+      buildShade(metrics);
+      // botões de toque exatamente embaixo das pistas
+      const grid = document.querySelector("#touch-controls .grid");
+      grid.style.width = `${metrics.bottomW}px`;
+      grid.style.maxWidth = "100%";
+      $("touch-special-btn").style.bottom = IS_MOBILE ? `${Math.round(metrics.h - metrics.hitY + 128)}px` : "";
+      $("touch-controls").style.paddingLeft = $("touch-controls").style.paddingRight = "0";
     }
 
     function setActiveChart(chartObj) {
       activeChart = chartObj;
-      if (activeAudioUrl) {
-        URL.revokeObjectURL(activeAudioUrl);
-        activeAudioUrl = null;
-      }
+      let audioData = null;
       if (chartObj.audioBase64) {
         const bytes = base64ToUint8ArrayChunked(chartObj.audioBase64);
-        const blob = new Blob([bytes], { type: chartObj.audioMime || "audio/mpeg" });
-        activeAudioUrl = URL.createObjectURL(blob);
-        gameAudio.src = activeAudioUrl;
+        audioData = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
       }
+      gameAudio.load(audioData);
     }
 
     function startGameplay(chartObj) {
@@ -1217,6 +1358,8 @@
       })).sort((a, b) => a.time - b.time || a.lane - b.lane);
 
       resetStems(activeChart.stems);
+      activePalette = readPalette(activeChart.palette);
+      sceneFrame = 0;
       pauseCount = 0;
       penalty = 0;
       score = 0;
@@ -1236,31 +1379,27 @@
 
       resizeGameCanvas();
       dsp.connectMediaElement(gameAudio);
+      gameAudio.unlock();
       gameAudio.currentTime = 0;
       startCountdown();
-      unlockAudio();
     }
 
-    // Libera o áudio dentro do toque do jogador (exigência de navegadores móveis)
-    function unlockAudio() {
-      const token = countdownToken;
-      gameAudio.muted = true;
-      gameAudio.play().then(() => {
-        if (token === countdownToken && gameState === "countdown") {
-          gameAudio.pause();
-          gameAudio.currentTime = 0;
-        }
-        gameAudio.muted = false;
-      }).catch(() => { gameAudio.muted = false; });
-    }
-
-    // 3, 2, 1... e só então a música toca (no início e ao despausar)
-    function startCountdown() {
+    // 3, 2, 1... só começa depois que a música está pronta (no início e ao despausar)
+    async function startCountdown() {
       const token = ++countdownToken;
       gameState = "countdown";
       cancelAnimationFrame(rafId);
+      clock = null;
       $("countdown").classList.remove("hidden-view");
+      $("countdown-num").textContent = "…";
       renderGameScene(getSongTimeMs(), 0);
+      try {
+        await gameAudio.ready;
+      } catch {
+        if (token !== countdownToken) return;
+        showToast("Não consegui abrir o áudio desta música.", 4000);
+        return returnToMenu();
+      }
       let n = 3;
       const tick = () => {
         if (token !== countdownToken || gameState !== "countdown") return;
@@ -1278,8 +1417,8 @@
 
     function beginPlaying() {
       $("countdown").classList.add("hidden-view");
+      clock = null;
       gameState = "playing";
-      gameAudio.muted = false;
       gameAudio.play().catch(() => {
         // Se o navegador bloquear, pausa sem cobrar penalidade
         gameState = "paused";
@@ -1307,6 +1446,7 @@
     function resumeGame() {
       if (gameState !== "paused") return;
       $("pause-modal").classList.add("hidden-view");
+      gameAudio.unlock();
       startCountdown();
     }
 
@@ -1343,44 +1483,63 @@
       $("res-maxcombo").textContent = maxCombo;
       $("res-accuracy").textContent = `${acc}%`;
 
-      const isFC = stats.miss === 0 && notesRuntime.length > 0;
+      const isFC = stats.miss === 0 && notesRuntime.length > 0 && total >= notesRuntime.length;
       $("res-fc-banner").classList.toggle("hidden-view", !isFC);
       saveOnlineScore(acc, isFC);
       $("results-modal").classList.remove("hidden-view");
     }
 
+    // No celular audio.currentTime avança "aos saltos"; interpolamos com o relógio da tela
+    let clock = null;
+    function audioClock(now = performance.now()) {
+      const real = gameAudio.currentTime;
+      if (gameAudio.paused || gameAudio.seeking || gameAudio.readyState < 3) { clock = null; return real; }
+      if (!clock) clock = { audio: real, perf: now };
+      let estimate = clock.audio + ((now - clock.perf) / 1000) * gameAudio.playbackRate;
+      const error = real - estimate;
+      if (Math.abs(error) > 0.08) { clock = { audio: real, perf: now }; return real; }
+      clock.audio += error * 0.04; // correção suave, sem tranco
+      return estimate + error * 0.04;
+    }
+
     function getSongTimeMs() {
       const chartOffset = activeChart ? (Number(activeChart.offsetMs) || 0) : 0;
-      return gameAudio.currentTime * 1000 - settings.offsetMs - chartOffset;
+      return audioClock() * 1000 - settings.offsetMs - chartOffset;
+    }
+
+    // Só mexe na página quando o valor muda (cada escrita custa um redesenho no celular)
+    function setText(id, value) {
+      const node = $(id);
+      const text = String(value);
+      if (node.textContent !== text) node.textContent = text;
+    }
+    function setSpecialBar(pct) {
+      const node = $("hud-special-bar");
+      if (node.style.width !== `${pct}%`) node.style.width = `${pct}%`;
+      setText("hud-special-pct", `${pct}%`);
     }
 
     function updateHUD() {
-      $("hud-score").textContent = finalScore().toLocaleString("pt-BR");
-      $("hud-combo").textContent = combo;
-      const effMult = specialActive ? mult * 2 : mult;
-      $("hud-mult").textContent = `${effMult}x`;
-      $("hud-mult").className = specialActive
+      setText("hud-score", finalScore().toLocaleString("pt-BR"));
+      setText("hud-combo", combo);
+      setText("hud-mult", `${specialActive ? mult * 2 : mult}x`);
+      const multClass = specialActive
         ? "px-1.5 py-0.5 rounded bg-yellow-400 text-slate-950 font-black"
         : "px-1.5 py-0.5 rounded bg-fuchsia-600/80 text-white";
-
-      const spPct = Math.round(specialEnergy);
-      $("hud-special-bar").style.width = `${spPct}%`;
-      $("hud-special-pct").textContent = `${spPct}%`;
+      if ($("hud-mult").className !== multClass) $("hud-mult").className = multClass;
+      setSpecialBar(Math.round(specialEnergy));
     }
 
     function showJudgment(type) {
       const el = $("hud-judgment");
-      const colors = {
-        PERFECT: "#4ade80",
-        GOOD: "#38bdf8",
-        OK: "#facc15",
-        MISS: "#fb7185"
-      };
+      const colors = { PERFECT: "#4ade80", GOOD: "#38bdf8", OK: "#facc15", MISS: "#fb7185" };
       el.textContent = type;
       el.style.color = colors[type] || "#fff";
-      el.classList.remove("animate-judgment");
-      void el.offsetWidth; // força reflow leve apenas no acerto
-      el.classList.add("animate-judgment");
+      // Web Animations: não força recálculo de layout como antes
+      el.animate?.(
+        [{ transform: "scale(1.45)" }, { transform: "scale(1)", offset: 0.35 }, { transform: "scale(0.95)", opacity: 0.75 }],
+        { duration: 240, fill: "forwards" }
+      );
     }
 
     function checkComboPopups(c) {
@@ -1410,6 +1569,11 @@
       setTimeout(() => pop.remove(), 1200);
     }
 
+    // Vibração: funciona no Chrome/Android; o Safari do iPhone não oferece essa função
+    function buzz(pattern) {
+      try { navigator.vibrate?.(pattern); } catch {}
+    }
+
     function registerHit(note, absDiff) {
       note.hit = true;
       let type = "OK";
@@ -1434,6 +1598,7 @@
       laneFlash[note.lane] = 1.0;
 
       if (note.special) {
+        buzz(35); // choque curto na nota estrela
         specialEnergy = clamp(specialEnergy + 22, 0, 100);
         shakeStrength = Math.max(shakeStrength, 16); // tremor forte em nota especial
       }
@@ -1462,16 +1627,19 @@
     function activateSpecialMode() {
       if (specialActive || specialEnergy < 50) return;
       specialActive = true;
+      buzz([35, 60, 35, 60, 35]); // três choques rápidos
       shakeStrength = 22; // tremor forte ao ativar o modo especial
       showToast("★ MODO ESPECIAL ATIVADO! (2x Pontos)");
       updateHUD();
     }
 
-    function handleLanePress(lane) {
+    function handleLanePress(lane, stamp) {
       if (gameState !== "playing") return;
       lanesHeld[lane] = true;
       laneFlash[lane] = 0.65;
-      const nowMs = getSongTimeMs();
+      // Julga pelo instante do toque, mesmo que o celular demore a processar
+      const delay = stamp ? clamp(performance.now() - stamp, 0, 120) : 0;
+      const nowMs = getSongTimeMs() - delay;
 
       // Busca nota mais próxima na janela de acerto
       let best = null;
@@ -1501,7 +1669,9 @@
     }
 
     // Geometria em perspectiva 3D simulada
-    function getTrackMetrics() {
+    let metrics = null;
+    const getTrackMetrics = () => metrics || (metrics = computeTrackMetrics());
+    function computeTrackMetrics() {
       const w = window.innerWidth;
       const h = window.innerHeight;
       const isMobile = w < 640;
@@ -1548,8 +1718,14 @@
       }
 
       // Atualiza DSP de áudio
-      dsp.update(dt);
-      applyStems(gameAudio.currentTime, dt); // substitui kick/snare/vocal se a chart foi analisada
+      // No celular a análise de áudio roda a 30 Hz (ou nem roda, se há stems prontos)
+      dspDt += dt;
+      if (!IS_MOBILE || (dspDt >= 0.03 && !stemRT)) {
+        dsp.update(dspDt);
+        dspDt = 0;
+      }
+      if (IS_MOBILE && stemRT) dsp.bassSmooth = dsp.kickPulse * 0.8;
+      applyStems(audioClock(), dt); // substitui kick/snare/vocal se a chart foi analisada
       if (settings.showDebug) {
         $("dbg-kick").style.width = `${Math.round(dsp.kickPulse * 100)}%`;
         $("dbg-sub").style.width = `${Math.round(clamp(dsp.subEnergy * 250, 0, 100))}%`;
@@ -1565,15 +1741,17 @@
           specialActive = false;
           updateHUD();
         } else {
-          $("hud-special-bar").style.width = `${Math.round(specialEnergy)}%`;
-          $("hud-special-pct").textContent = `${Math.round(specialEnergy)}%`;
+          setSpecialBar(Math.round(specialEnergy));
         }
       }
 
       const songMs = getSongTimeMs();
       const dur = gameAudio.duration || 1;
-      $("hud-song-time").textContent = `${formatTime(gameAudio.currentTime)} / ${formatTime(dur)}`;
-      $("hud-progress-bar").style.width = `${clamp((gameAudio.currentTime / dur) * 100, 0, 100)}%`;
+      if (now - hudTimeAt > 250) {
+        hudTimeAt = now;
+        setText("hud-song-time", `${formatTime(gameAudio.currentTime)} / ${formatTime(dur)}`);
+        $("hud-progress-bar").style.width = `${clamp((gameAudio.currentTime / dur) * 100, 0, 100)}%`;
+      }
 
       // Verifica MISS & pontuação contínua de notas corridas (sustains)
       hitSparkTimer += dt;
@@ -1631,20 +1809,10 @@
       // Aplica screen shake
       ctx.translate(shakeX, shakeY);
 
-      // 1) Clarão de fundo (bumbo + grave) na cor da música
-      const palette = readPalette(activeChart.palette);
-      const bassGlow = 0.06 + dsp.bassSmooth * 0.2 + dsp.kickPulse * 0.3;
-      const bgGrad = ctx.createRadialGradient(m.cx, m.topY + 40, 20, m.cx, m.h * 0.45, Math.max(m.w, m.h) * 0.7);
-      bgGrad.addColorStop(0, rgba(palette.bass, bassGlow));
-      bgGrad.addColorStop(0.5, rgba(palette.bass, bassGlow * 0.4));
-      bgGrad.addColorStop(1, "rgba(6, 4, 13, 0)");
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(-30, -30, m.w + 60, m.h + 60);
-
-      // 2) Letra no telão, 3) fachos e bloom, sombras; a pista é desenhada por cima
+      // Cenário (clarão, luzes e sombras) em baixa resolução; a letra vai por cima
+      const palette = activePalette;
+      ctx.drawImage(updateScene(m, songMs, palette), -24, -24, m.w + 48, m.h + 48);
       drawLyrics(ctx, m, palette);
-      drawStageLights(ctx, m, songMs, palette);
-      drawAmbientOcclusion(ctx, m);
 
       // 4) CORPO DA PISTA EM PERSPECTIVA 3D
       ctx.fillStyle = specialActive ? "rgba(42, 28, 12, 0.95)" : "rgba(12, 8, 24, 0.94)";
@@ -1721,7 +1889,7 @@
       }
 
       // 6) NOTAS + NOTAS CORRIDAS (SUSTAINS) + MOTION BLUR OTIMIZADO
-      const doBlur = settings.motionBlur && settings.quality !== "low";
+      const doBlur = settings.motionBlur && settings.quality !== "low" && !IS_MOBILE;
       for (let i = 0; i < notesRuntime.length; i++) {
         const n = notesRuntime[i];
         if (n.hit && !n.holding) continue;
@@ -1773,34 +1941,8 @@
           ctx.globalAlpha = 1;
         }
 
-        // Sombra de contato (oclusão) sob a nota
-        ctx.fillStyle = "rgba(0,0,0,0.5)";
-        ctx.beginPath();
-        ctx.ellipse(pt.x, pt.y + rh * 0.55, rw * 1.15, rh, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Brilho pré-renderizado (sem shadowBlur)
-        const sprite = n.special ? sprites.glowStar : sprites.notes[n.lane];
+        const sprite = n.special ? sprites.fullStar : sprites.full[n.lane];
         ctx.drawImage(sprite, pt.x - rw * 1.35, pt.y - rw * 1.05, rw * 2.7, rw * 2.1);
-
-        // Disco da nota 2D com relevo 3D simulado
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        ctx.ellipse(pt.x, pt.y, rw, rh, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = "#ffffff";
-        ctx.beginPath();
-        ctx.ellipse(pt.x, pt.y - rh * 0.14, rw * 0.56, rh * 0.48, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (n.special) {
-          ctx.fillStyle = "#111827";
-          ctx.font = `bold ${Math.max(10, Math.round(rw * 0.85))}px sans-serif`;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText("★", pt.x, pt.y);
-        }
       }
 
       // 7) PARTÍCULAS (POOL FIXO)
@@ -2482,19 +2624,63 @@
       btn.addEventListener("pointerleave", () => { btn.classList.remove("active"); edRecLaneUp(lane); });
     });
 
-    // Touch multi-touch no gameplay
-    document.querySelectorAll("#touch-controls [data-lane]").forEach((btn) => {
-      const lane = Number(btn.dataset.lane);
+    // Toque multi-dedo: cada dedo é tratado separadamente (notas duplas e acordes)
+    const laneButtons = [...document.querySelectorAll("#touch-controls [data-lane]")];
+    const fingers = new Map(); // identificador do toque -> pista
+
+    function laneFromX(x) {
+      const m = getTrackMetrics();
+      return clamp(Math.floor((x - (m.cx - m.bottomW / 2)) / (m.bottomW / 5)), 0, 4);
+    }
+    function pressLane(lane, stamp) {
+      laneButtons[lane].classList.add("active");
+      handleLanePress(lane, stamp);
+    }
+    function releaseLane(lane) {
+      laneButtons[lane].classList.remove("active");
+      handleLaneRelease(lane);
+    }
+
+    // Vale tocar no botão, entre os botões ou direto na caixa de acerto
+    $("game-view").addEventListener("touchstart", (e) => {
+      for (const t of e.changedTouches) {
+        if (t.target.closest("#btn-game-pause, #touch-special-btn, #pause-modal, #results-modal")) continue;
+        if (t.clientY < getTrackMetrics().hitY - 110) continue;
+        e.preventDefault(); // impede seleção, zoom e rolagem
+        const lane = laneFromX(t.clientX);
+        fingers.set(t.identifier, lane);
+        pressLane(lane, e.timeStamp);
+      }
+    }, { passive: false });
+    const liftFinger = (e) => {
+      for (const t of e.changedTouches) {
+        const lane = fingers.get(t.identifier);
+        if (lane === undefined) continue;
+        fingers.delete(t.identifier);
+        if (![...fingers.values()].includes(lane)) releaseLane(lane);
+      }
+    };
+    window.addEventListener("touchend", liftFinger);
+    window.addEventListener("touchcancel", liftFinger);
+
+    // Mouse/caneta (o toque já é tratado acima)
+    laneButtons.forEach((btn, lane) => {
       btn.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "touch") return;
         e.preventDefault();
         btn.setPointerCapture?.(e.pointerId);
-        btn.classList.add("active");
-        handleLanePress(lane);
+        pressLane(lane, e.timeStamp);
       });
-      const release = () => { btn.classList.remove("active"); handleLaneRelease(lane); };
-      btn.addEventListener("pointerup", release);
-      btn.addEventListener("pointercancel", release);
+      const up = (e) => { if (e.pointerType !== "touch") releaseLane(lane); };
+      btn.addEventListener("pointerup", up);
+      btn.addEventListener("pointercancel", up);
     });
+
+    // Nada de seleção de texto ou menu ao segurar o dedo
+    const isField = (t) => t?.closest?.("input, textarea");
+    document.addEventListener("selectstart", (e) => { if (!isField(e.target)) e.preventDefault(); });
+    document.addEventListener("contextmenu", (e) => { if (!isField(e.target)) e.preventDefault(); });
+    document.addEventListener("gesturestart", (e) => e.preventDefault()); // pinça no iOS
     $("touch-special-btn").addEventListener("pointerdown", (e) => {
       e.preventDefault();
       activateSpecialMode();
@@ -2510,7 +2696,7 @@
         if (e.code === "Escape" || e.code === "KeyP") return pauseGame();
         if (e.code === settings.specialKey) { e.preventDefault(); return activateSpecialMode(); }
         const lane = settings.keys.indexOf(e.code);
-        if (lane >= 0) { e.preventDefault(); handleLanePress(lane); }
+        if (lane >= 0) { e.preventDefault(); handleLanePress(lane, e.timeStamp); }
       } else if (gameState === "paused") {
         if (e.code === "Escape" || e.code === "KeyP") resumeGame();
       } else if (gameState === "editor") {
@@ -3248,13 +3434,46 @@
       return line.layout;
     }
 
+    // O verso é desenhado uma única vez em uma imagem; depois só é reposicionado
+    function verseSprite(ctx, line, i, m, palette) {
+      const l = layoutVerse(ctx, line, i, m);
+      const tag = palette.lyric + palette.vocal;
+      if (l.sprite && l.tag === tag) return l;
+      const res = IS_MOBILE ? 1.25 : 1.5;
+      const font = `900 ${l.size}px Impact, "Arial Black", system-ui, sans-serif`;
+      ctx.font = font;
+      const w = Math.max(...l.rows.map((r) => ctx.measureText(r).width)) + l.size * 0.6;
+      const h = l.rows.length * l.size * 1.05 + l.size * 0.6;
+      const cv = document.createElement("canvas");
+      cv.width = Math.ceil(w * res);
+      cv.height = Math.ceil(h * res);
+      const g = cv.getContext("2d");
+      g.scale(res, res);
+      g.translate(w / 2, h / 2);
+      g.font = font;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.lineJoin = "round";
+      l.rows.forEach((row, r) => {
+        const y = (r - (l.rows.length - 1) / 2) * l.size * 1.05;
+        g.fillStyle = "rgba(0,0,0,0.65)";
+        g.fillText(row, l.size * 0.07, y + l.size * 0.09);
+        g.strokeStyle = rgba(palette.vocal, 0.3);
+        g.lineWidth = l.size * 0.16;
+        g.strokeText(row, 0, y);
+        g.fillStyle = palette.lyric;
+        g.fillText(row, 0, y);
+      });
+      Object.assign(l, { sprite: cv, tag, w, h });
+      return l;
+    }
+
     function drawLyrics(ctx, m, palette) {
       const lines = activeChart?.lyrics;
       if (!Array.isArray(lines) || !lines.length) return;
-      const now = gameAudio.currentTime * 1000 - settings.offsetMs;
+      const now = audioClock() * 1000 - settings.offsetMs;
       let current = -1;
       while (current + 1 < lines.length && lines[current + 1].time <= now) current++;
-      // o verso anterior ainda some devagar enquanto o novo aparece
       for (let i = Math.max(0, current - 1); i <= current; i++) {
         const line = lines[i];
         if (!line?.text) continue;
@@ -3264,35 +3483,19 @@
         const fadeOut = age <= end ? 1 : 1 - (age - end) / 900;
         const alpha = fadeIn * clamp(fadeOut, 0, 1) * (i === current ? 0.92 : 0.45);
         if (alpha <= 0) continue;
-        const l = layoutVerse(ctx, line, i, m);
-        const pop = 1 + (1 - fadeIn) * 0.35 + dsp.kickPulse * 0.025;
+        const l = verseSprite(ctx, line, i, m, palette);
+        const k = l.scale * (1 + (1 - fadeIn) * 0.35 + dsp.kickPulse * 0.025);
         ctx.save();
         ctx.translate(l.x, l.y);
         ctx.rotate(l.angle);
-        ctx.scale(l.scale * pop, l.scale * pop);
-        ctx.font = `900 ${l.size}px Impact, "Arial Black", system-ui, sans-serif`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.lineJoin = "round";
         ctx.globalAlpha = alpha;
-        l.rows.forEach((row, r) => {
-          const y = (r - (l.rows.length - 1) / 2) * l.size * 1.05;
-          ctx.fillStyle = "rgba(0,0,0,0.65)";
-          ctx.fillText(row, l.size * 0.07, y + l.size * 0.09); // sombra
-          ctx.strokeStyle = rgba(palette.vocal, 0.3);
-          ctx.lineWidth = l.size * 0.16;
-          ctx.strokeText(row, 0, y); // halo colorido
-          ctx.fillStyle = palette.lyric;
-          ctx.fillText(row, 0, y);
-        });
+        ctx.drawImage(l.sprite, (-l.w * k) / 2, (-l.h * k) / 2, l.w * k, l.h * k);
         ctx.restore();
       }
     }
 
     // ---------- Luzes: camada de baixa resolução + bloom ----------
-    const lightCanvas = document.createElement("canvas");
     const bloomA = document.createElement("canvas");
-    const bloomB = document.createElement("canvas");
 
     function fitCanvas(cv, w, h) {
       if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
@@ -3313,7 +3516,7 @@
       grad.addColorStop(0.35, rgba(color, power * 0.45));
       grad.addColorStop(1, rgba(color, 0));
       g.fillStyle = grad;
-      for (const k of [1, 0.62, 0.3]) {
+      for (const k of IS_MOBILE ? [1, 0.45] : [1, 0.62, 0.3]) {
         g.beginPath();
         g.moveTo(x + nx * 4 * k, y + ny * 4 * k);
         g.lineTo(tx + nx * spread * k, ty + ny * spread * k);
@@ -3346,20 +3549,66 @@
       g.restore();
     }
 
-    function drawStageLights(ctx, m, songMs, palette) {
-      const low = settings.quality === "low";
-      const scale = low ? 0.18 : 0.3;
-      const lw = Math.max(1, Math.round(m.w * scale)), lh = Math.max(1, Math.round(m.h * scale));
-      const g = fitCanvas(lightCanvas, lw, lh);
-      g.setTransform(scale, 0, 0, scale, 0, 0);
-      g.globalCompositeOperation = "lighter";
+    const sceneCanvas = document.createElement("canvas");
+    const shadeCanvas = document.createElement("canvas");
+    let activePalette = DEFAULT_PALETTE;
+    let sceneFrame = 0;
 
+    // Sombras e vinheta: calculadas só quando a tela muda de tamanho
+    function buildShade(m) {
+      const k = 0.35;
+      const g = fitCanvas(shadeCanvas, Math.ceil((m.w + 48) * k), Math.ceil((m.h + 48) * k));
+      g.setTransform(k, 0, 0, k, 24 * k, 24 * k);
+      drawAmbientOcclusion(g, m);
+    }
+
+    function updateScene(m, songMs, palette) {
+      const low = settings.quality === "low";
+      const k = IS_MOBILE || low ? 0.22 : 0.34;
+      const w = Math.ceil((m.w + 48) * k), h = Math.ceil((m.h + 48) * k);
+      // No celular as luzes atualizam a 30 quadros; as notas seguem em 60
+      const skip = (IS_MOBILE || low) && sceneFrame++ % 2 === 1;
+      if (skip && sceneCanvas.width === w && sceneCanvas.height === h) return sceneCanvas;
+      const g = fitCanvas(sceneCanvas, w, h);
+      g.setTransform(k, 0, 0, k, 24 * k, 24 * k);
+      g.globalCompositeOperation = "source-over";
+      g.fillStyle = "#06040d";
+      g.fillRect(-24, -24, m.w + 48, m.h + 48);
+
+      const bassGlow = 0.06 + dsp.bassSmooth * 0.2 + dsp.kickPulse * 0.3;
+      const bg = g.createRadialGradient(m.cx, m.topY + 40, 20, m.cx, m.h * 0.45, Math.max(m.w, m.h) * 0.7);
+      bg.addColorStop(0, rgba(palette.bass, bassGlow));
+      bg.addColorStop(0.5, rgba(palette.bass, bassGlow * 0.4));
+      bg.addColorStop(1, "rgba(6, 4, 13, 0)");
+      g.fillStyle = bg;
+      g.fillRect(-24, -24, m.w + 48, m.h + 48);
+
+      g.globalCompositeOperation = "lighter";
+      drawStageLights(g, m, songMs, palette);
+
+      if (!low && !IS_MOBILE) {
+        // Bloom (só no computador): reduz a cena e soma de volta
+        const small = fitCanvas(bloomA, Math.max(1, w >> 3), Math.max(1, h >> 3));
+        small.drawImage(sceneCanvas, 0, 0, bloomA.width, bloomA.height);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.globalAlpha = 0.28 + dsp.kickPulse * 0.22;
+        g.drawImage(bloomA, 0, 0, w, h);
+        g.globalAlpha = 1;
+      }
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalCompositeOperation = "source-over";
+      g.drawImage(shadeCanvas, 0, 0, w, h);
+      return sceneCanvas;
+    }
+
+    function drawStageLights(g, m, songMs, palette) {
+      const low = settings.quality === "low";
       const t = songMs * 0.001;
       const rig = m.h * 0.07;
 
       // Refletores de fundo: pulsam no bumbo e no grave
       const back = 0.07 + dsp.bassSmooth * 0.14 + dsp.kickPulse * 0.38;
-      const count = low ? 2 : 4;
+      const count = low || IS_MOBILE ? 2 : 4;
       for (let i = 0; i < count; i++) {
         const x = m.w * (0.14 + (0.72 * i) / (count - 1));
         const sway = Math.sin(t * 0.9 + i * 1.7) * m.w * 0.16;
@@ -3398,22 +3647,6 @@
         }
         g.stroke();
       }
-
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(lightCanvas, 0, 0, m.w, m.h);
-      if (!low) {
-        // Bloom: reduz a camada duas vezes e soma de volta, espalhando o brilho
-        const a = fitCanvas(bloomA, Math.max(1, lw >> 2), Math.max(1, lh >> 2));
-        a.drawImage(lightCanvas, 0, 0, bloomA.width, bloomA.height);
-        const b = fitCanvas(bloomB, Math.max(1, lw >> 3), Math.max(1, lh >> 3));
-        b.drawImage(bloomA, 0, 0, bloomB.width, bloomB.height);
-        ctx.globalAlpha = 0.36 + dsp.kickPulse * 0.26;
-        ctx.drawImage(bloomA, 0, 0, m.w, m.h);
-        ctx.drawImage(bloomB, 0, 0, m.w, m.h);
-      }
-      ctx.restore();
     }
 
     // Oclusão de ambiente: cantos escuros e sombra onde a pista encontra o palco
