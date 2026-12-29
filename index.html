@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Rhythmé — Jogo de Ritmo & Editor .her</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     /* =========================================================================
        ESTILOS GERAIS & ESTÉTICA ARCADE NEON (ZERO FILTER:BLUR EM LOOP)
@@ -129,6 +130,11 @@
       <p class="text-slate-300 text-sm sm:text-base mb-6 max-w-md">
         Jogo de ritmo estilo arcade com luzes reativas em tempo real, áudio separado internamente e editor de charts em arquivo único <code class="text-fuchsia-300 font-semibold">.her</code>.
       </p>
+
+      <!-- Jogar Online -->
+      <button id="btn-online" class="btn-arcade w-full py-4 px-6 rounded-2xl font-extrabold text-lg text-slate-950 bg-gradient-to-r from-cyan-300 via-sky-300 to-fuchsia-300 shadow-lg shadow-cyan-700/30 mb-3">
+        🌐 Jogar Online
+      </button>
 
       <!-- Botão principal: Carregar .her -->
       <input type="file" id="menu-her-input" accept=".her,.json" class="hidden" />
@@ -286,6 +292,7 @@
           <span>Combo Máx: <strong id="res-maxcombo" class="text-white">0</strong></span>
           <span>Precisão: <strong id="res-accuracy" class="text-emerald-300">0%</strong></span>
         </div>
+        <div id="res-save" class="text-xs text-cyan-300"></div>
         <div class="flex gap-2">
           <button id="btn-res-replay" class="btn-arcade flex-1 py-3 rounded-2xl font-bold bg-fuchsia-600 text-white">Jogar Novamente</button>
           <button id="btn-res-menu" class="btn-arcade flex-1 py-3 rounded-2xl font-bold bg-white/10 text-slate-200 border border-white/15">Menu</button>
@@ -369,6 +376,10 @@
 
         <input type="file" id="ed-her-input" accept=".her,.json" class="hidden" />
         <button id="btn-ed-import-her" class="btn-arcade px-2.5 py-1.5 rounded-xl bg-purple-500/20 border border-purple-400/35 text-purple-200 text-xs font-bold">Abrir .her</button>
+
+        <input type="file" id="ed-cover-input" accept="image/*" class="hidden" />
+        <button id="btn-ed-cover" class="btn-arcade px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/20 text-xs font-bold">Capa do álbum</button>
+        <button id="btn-ed-stems" class="btn-arcade px-2.5 py-1.5 rounded-xl bg-yellow-500/20 border border-yellow-400/40 text-yellow-200 text-xs font-bold">Separar stems (HTDemucs)</button>
 
         <button id="btn-ed-test" class="btn-arcade px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-black">▶ Testar no Jogo</button>
         <button id="btn-ed-export" class="btn-arcade px-3 py-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-yellow-500 text-white text-xs font-black">⬇ Exportar .her</button>
@@ -454,12 +465,79 @@
     </div>
   </section>
 
+  <!-- =======================================================================
+       5. JOGAR ONLINE (BIBLIOTECA DO GOOGLE DRIVE)
+       ======================================================================= -->
+  <section id="online-view" class="hidden-view fixed inset-0 flex flex-col bg-[#080612]">
+    <header class="shrink-0 bg-[#120d22] border-b border-fuchsia-500/25 px-3 py-2 flex flex-wrap items-center gap-2 text-xs">
+      <button id="btn-online-back" class="btn-arcade px-3 py-1.5 rounded-xl bg-white/10 font-bold">← Menu</button>
+      <span class="font-black text-base text-fuchsia-300 mr-auto">Músicas Online</span>
+      <span id="online-user" class="text-cyan-300 font-bold"></span>
+      <button id="btn-request" class="btn-arcade px-3 py-1.5 rounded-xl bg-yellow-500/20 border border-yellow-400/40 text-yellow-200 font-bold">Pedir músicas</button>
+      <button id="btn-refresh" class="btn-arcade px-3 py-1.5 rounded-xl bg-white/10 font-bold">Atualizar</button>
+      <button id="btn-logout" class="btn-arcade px-3 py-1.5 rounded-xl bg-rose-500/20 text-rose-200 font-bold">Sair</button>
+    </header>
+    <div class="flex-1 overflow-y-auto custom-scroll p-4">
+      <input id="online-search" type="search" placeholder="Buscar por título ou artista" class="w-full bg-black/50 border border-white/20 rounded-xl px-3 py-2.5 text-white text-sm select-text max-w-md block mx-auto mb-4" />
+      <p id="online-status" class="text-center text-sm text-slate-300 mb-4"></p>
+      <div id="song-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 max-w-6xl mx-auto"></div>
+    </div>
+  </section>
+
+  <!-- Login / Cadastro -->
+  <div id="auth-modal" class="hidden-view fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+    <form id="auth-form" class="neon-card rounded-3xl p-6 w-full max-w-xs flex flex-col gap-3 text-center">
+      <h2 class="text-2xl font-black">Entrar no Rhythmé</h2>
+      <input id="auth-user" type="text" autocomplete="username" placeholder="Usuário (3-20: letras, números, _)" class="w-full bg-black/50 border border-white/20 rounded-xl px-3 py-2.5 text-white text-sm select-text" />
+      <input id="auth-pass" type="password" autocomplete="current-password" placeholder="Senha (mínimo 6)" class="w-full bg-black/50 border border-white/20 rounded-xl px-3 py-2.5 text-white text-sm select-text" />
+      <p id="auth-msg" class="text-xs text-rose-300 min-h-[16px]"></p>
+      <button type="submit" class="btn-arcade py-3 rounded-2xl font-bold bg-emerald-500 text-slate-950">Entrar</button>
+      <button type="button" id="btn-signup" class="btn-arcade py-3 rounded-2xl font-bold bg-fuchsia-600">Criar conta</button>
+      <button type="button" id="btn-auth-cancel" class="text-xs text-slate-400">Cancelar</button>
+      <p class="text-[11px] text-slate-400">Não há recuperação de senha: guarde a sua.</p>
+    </form>
+  </div>
+
+  <!-- Pedir músicas -->
+  <div id="request-modal" class="hidden-view fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+    <form id="request-form" class="neon-card rounded-3xl p-6 w-full max-w-sm max-h-[90vh] overflow-y-auto custom-scroll flex flex-col gap-3">
+      <h2 class="text-xl font-black">Pedir uma música</h2>
+      <input id="req-song" required maxlength="120" placeholder="Nome da música" class="w-full bg-black/50 border border-white/20 rounded-xl px-3 py-2.5 text-white text-sm select-text" />
+      <input id="req-artist" required maxlength="120" placeholder="Artista" class="w-full bg-black/50 border border-white/20 rounded-xl px-3 py-2.5 text-white text-sm select-text" />
+      <textarea id="req-note" maxlength="400" placeholder="Observação (opcional): dificuldade, versão, link..." class="w-full bg-black/50 border border-white/20 rounded-xl px-3 py-2.5 text-white text-sm select-text"></textarea>
+      <button type="submit" class="btn-arcade py-3 rounded-2xl font-bold bg-yellow-400 text-slate-950">Enviar pedido</button>
+      <button type="button" id="btn-req-close" class="text-xs text-slate-400">Fechar</button>
+      <div id="req-list" class="text-xs text-slate-300 space-y-1"></div>
+    </form>
+  </div>
+
+  <!-- Carregamento da música -->
+  <div id="load-modal" class="hidden-view fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4">
+    <div class="neon-card rounded-3xl p-6 w-full max-w-xs text-center flex flex-col gap-3">
+      <h2 id="load-title" class="text-xl font-black"></h2>
+      <p id="load-status" class="text-sm text-slate-300"></p>
+      <button id="btn-load-start" class="hidden-view btn-arcade py-4 rounded-2xl font-black text-lg bg-emerald-500 text-slate-950">▶ COMEÇAR</button>
+      <button id="btn-load-cancel" class="text-xs text-slate-400">Cancelar</button>
+    </div>
+  </div>
+
   <!-- Toast discreto de avisos -->
   <div id="toast" class="hidden-view fixed bottom-20 left-1/2 -translate-x-1/2 z-[60] bg-slate-900/95 border border-fuchsia-400/50 text-white text-xs sm:text-sm font-semibold px-4 py-2 rounded-full shadow-xl pointer-events-none"></div>
 
   <script>
   (() => {
     "use strict";
+
+    /* =========================================================================
+       >>> CONFIGURE AQUI ANTES DE HOSPEDAR <<<
+       ========================================================================= */
+    const CONFIG = {
+      SUPABASE_URL: "https://tjkgvnvqsgiazfilglmk.supabase.co",        // ex.: https://abcdxyz.supabase.co
+      SUPABASE_ANON_KEY: "sb_publishable_Fj39qDKDwMhbjDmi-wluBw_o4TtjWf2",   // chave "anon" / "publishable" (NUNCA a service_role)
+      GOOGLE_API_KEY: "AIzaSyC0CE0qFSFkUQgwx7h5Mfz3iLVzE4Scegc",      // chave do Google Cloud com a Drive API ativada
+      DRIVE_FOLDER: "https://drive.google.com/drive/folders/1gauv-tQ8dZZPWmYODTipr4kYuzpsMAxp?usp=drive_link",        // link da pasta compartilhada (ou só o ID)
+      AUTH_EMAIL_DOMAIN: "jogadores.rhythme.app" // e-mail interno: usuario@dominio (nada é enviado)
+    };
 
     /* =========================================================================
        ESTRUTURA DO FORMATO ÚNICO ".her" (JSON)
@@ -782,20 +860,7 @@
       kickThresh: 0.25,
       prevSnare: 0,
       snareThresh: 0.22,
-      kickCooldown: 0,
-      snareCooldown: 0,
-      externalEnvelopes: null, // Envelopes pré-gerados via HTDemucs
       initialized: false,
-
-      setExternalEnvelopes(env) {
-        this.externalEnvelopes = (env && Array.isArray(env.kick) && env.kick.length > 0) ? env : null;
-        this.prevKick = 0;
-        this.prevSnare = 0;
-        this.kickCooldown = 0;
-        this.snareCooldown = 0;
-        this.kickPulse = 0;
-        this.snarePulse = 0;
-      },
 
       ensureContext() {
         if (!this.ctx) {
@@ -835,7 +900,7 @@
         const kickFilter = ctx.createBiquadFilter();
         kickFilter.type = "bandpass";
         kickFilter.frequency.value = 65;
-        kickFilter.Q.value = 2.0;
+        kickFilter.Q.value = 1.4;
         const kickAn = mkAnalyser(256);
         this.source.connect(kickFilter);
         kickFilter.connect(kickAn);
@@ -871,51 +936,7 @@
         const midSum = ctx.createGain();
         midSum.gain.value = 0.5;
         const vocalFilter = ctx.createBiquadFilter();
-        vocalFilter.type = "bandpass";// 4) Vocais: Extração Mid-Side real (Mid vs Side) + bandpass 320–2800Hz
-        const splitter = ctx.createChannelSplitter(2);
-        const midSum = ctx.createGain();
-        midSum.gain.value = 0.5;
-        const vocalFilter = ctx.createBiquadFilter();
         vocalFilter.type = "bandpass";
-        vocalFilter.frequency.value = 1150;
-        vocalFilter.Q.value = 0.9;
-        const vocalAn = mkAnalyser(256);
-
-        const sideL = ctx.createGain();
-        sideL.gain.value = 0.5;
-        const sideR = ctx.createGain();
-        sideR.gain.value = -0.5;
-        const sideSum = ctx.createGain();
-        const vocalSideFilter = ctx.createBiquadFilter();
-        vocalSideFilter.type = "bandpass";
-        vocalSideFilter.frequency.value = 1150;
-        vocalSideFilter.Q.value = 0.9;
-        const vocalSideAn = mkAnalyser(256);
-
-        this.source.connect(splitter);
-        splitter.connect(midSum, 0);
-        splitter.connect(midSum, 1);
-        midSum.connect(vocalFilter);
-        vocalFilter.connect(vocalAn);
-
-        splitter.connect(sideL, 0);
-        splitter.connect(sideR, 1);
-        sideL.connect(sideSum);
-        sideR.connect(sideSum);
-        sideSum.connect(vocalSideFilter);
-        vocalSideFilter.connect(vocalSideAn);
-
-        this.analysers = { sub: subAn, kick: kickAn, bass: bassAn, snareBody: snareBodyAn, snareSnap: snareSnapAn, vocal: vocalAn, vocalSide: vocalSideAn };
-        // Buffers pré-alocados (zero GC spikes no loop 60-120Hz)
-        this.buffers = {
-          sub: new Uint8Array(subAn.frequencyBinCount),
-          kick: new Uint8Array(kickAn.frequencyBinCount),
-          bass: new Uint8Array(bassAn.frequencyBinCount),
-          snareBody: new Uint8Array(snareBodyAn.frequencyBinCount),
-          snareSnap: new Uint8Array(snareSnapAn.frequencyBinCount),
-          vocal: new Uint8Array(vocalAn.frequencyBinCount),
-          vocalSide: new Uint8Array(vocalSideAn.frequencyBinCount)
-        };
         vocalFilter.frequency.value = 1150;
         vocalFilter.Q.value = 0.9;
         const vocalAn = mkAnalyser(256);
@@ -947,48 +968,10 @@
         return sum / (len * 255);
       },
 
-      update(dt, songMs = 0) {
-        this.kickCooldown = Math.max(0, this.kickCooldown - dt);
-        this.snareCooldown = Math.max(0, this.snareCooldown - dt);
-
-        // Modo 1: Envelopes pré-computados via HTDemucs (prioridade máxima)
-        if (this.externalEnvelopes) {
-          const env = this.externalEnvelopes;
-          const fps = env.fps || 60;
-          const scale = env.scale === 1 ? 1 : 255;
-          const idx = clamp(Math.floor((Math.max(0, songMs) / 1000) * fps), 0, env.kick.length - 1);
-          const kVal = (env.kick[idx] || 0) / scale;
-          const bVal = (env.bass ? (env.bass[idx] || 0) : 0) / scale;
-          const sVal = (env.snare ? (env.snare[idx] || 0) : 0) / scale;
-          const vVal = (env.vocal ? (env.vocal[idx] || 0) : 0) / scale;
-
-          const kDelta = kVal - this.prevKick;
-          this.prevKick = kVal;
-          if (kDelta > 0.08 && kVal > 0.25 && this.kickCooldown <= 0) {
-            this.kickPulse = 1.0;
-            this.kickCooldown = 0.10;
-          } else {
-            this.kickPulse = Math.max(kVal * 0.6, this.kickPulse - dt * 5.2);
-          }
-
-          const sDelta = sVal - this.prevSnare;
-          this.prevSnare = sVal;
-          if (sDelta > 0.10 && sVal > 0.25 && this.snareCooldown <= 0) {
-            this.snarePulse = 1.0;
-            this.snareCooldown = 0.09;
-          } else {
-            this.snarePulse = Math.max(0, this.snarePulse - dt * 6.5);
-          }
-
-          this.subEnergy = kVal * 0.5;
-          this.bassSmooth += (bVal - this.bassSmooth) * Math.min(1, dt * 10);
-          this.vocalSmooth += (vVal - this.vocalSmooth) * Math.min(1, dt * 12);
-          return;
-        }
-
-        // Modo 2: Fallback DSP em tempo real aprimorado
+      update(dt) {
         if (!this.initialized) return;
 
+        // Sub + Kick
         const sub = this._avgEnergy(this.analysers.sub, this.buffers.sub);
         const kickRaw = this._avgEnergy(this.analysers.kick, this.buffers.kick);
         const kickCombined = clamp(kickRaw * 2.3 + sub * 0.5, 0, 1);
@@ -996,31 +979,30 @@
 
         const kickDelta = kickCombined - this.prevKick;
         this.prevKick = kickCombined;
-        if (kickDelta > 0.065 && kickCombined > this.kickThresh && this.kickCooldown <= 0) {
+        if (kickDelta > 0.065 && kickCombined > this.kickThresh) {
           this.kickPulse = 1.0;
-          this.kickCooldown = 0.11;
         }
         this.kickThresh = this.kickThresh * 0.94 + Math.max(0.14, kickCombined * 0.85) * 0.06;
         this.kickPulse = Math.max(0, this.kickPulse - dt * 5.2);
 
+        // Graves (40–70Hz) suave
         const bassRaw = clamp(this._avgEnergy(this.analysers.bass, this.buffers.bass) * 2.4, 0, 1);
         this.bassSmooth += (bassRaw - this.bassSmooth) * Math.min(1, dt * 8);
 
+        // Caixa da Bateria (duplo detector com gate rígido de transiente)
         const sBody = this._avgEnergy(this.analysers.snareBody, this.buffers.snareBody);
         const sSnap = this._avgEnergy(this.analysers.snareSnap, this.buffers.snareSnap);
         const snareComb = clamp(Math.sqrt(sBody * sSnap) * 4.2, 0, 1);
         const snareDelta = snareComb - this.prevSnare;
         this.prevSnare = snareComb;
-        if (snareDelta > 0.085 && snareComb > this.snareThresh && this.snareCooldown <= 0 && this.kickCooldown < 0.05) {
+        if (snareDelta > 0.085 && snareComb > this.snareThresh) {
           this.snarePulse = 1.0;
-          this.snareCooldown = 0.10;
         }
         this.snareThresh = this.snareThresh * 0.95 + Math.max(0.16, snareComb * 0.9) * 0.05;
         this.snarePulse = Math.max(0, this.snarePulse - dt * 6.5);
 
-        const vMid = this._avgEnergy(this.analysers.vocal, this.buffers.vocal);
-        const vSide = this._avgEnergy(this.analysers.vocalSide, this.buffers.vocalSide);
-        const vocalRaw = clamp((vMid - vSide * 0.7) * 3.0, 0, 1);
+        // Vocais (Mid-Side + 320–2800Hz)
+        const vocalRaw = clamp(this._avgEnergy(this.analysers.vocal, this.buffers.vocal) * 2.6, 0, 1);
         this.vocalSmooth += (vocalRaw - this.vocalSmooth) * Math.min(1, dt * 10);
       }
     };
@@ -1173,6 +1155,7 @@
         holdDone: false
       })).sort((a, b) => a.time - b.time || a.lane - b.lane);
 
+      resetStems(activeChart.stems);
       score = 0;
       combo = 0;
       maxCombo = 0;
@@ -1223,6 +1206,7 @@
       cancelAnimationFrame(rafId);
       $("game-view").classList.add("hidden-view");
       $("editor-view").classList.add("hidden-view");
+      $("online-view").classList.add("hidden-view");
       $("pause-modal").classList.add("hidden-view");
       $("results-modal").classList.add("hidden-view");
       $("menu-view").classList.remove("hidden-view");
@@ -1247,6 +1231,7 @@
 
       const isFC = stats.miss === 0 && notesRuntime.length > 0;
       $("res-fc-banner").classList.toggle("hidden-view", !isFC);
+      saveOnlineScore(acc, isFC);
       $("results-modal").classList.remove("hidden-view");
     }
 
@@ -1338,6 +1323,7 @@
         specialEnergy = clamp(specialEnergy + 22, 0, 100);
         shakeStrength = Math.max(shakeStrength, 16); // tremor forte em nota especial
       }
+      // Notas normais NÃO carregam a barra: somente notas estrela.
 
       if (note.duration > 0) {
         note.holding = true;
@@ -1449,6 +1435,7 @@
 
       // Atualiza DSP de áudio
       dsp.update(dt);
+      applyStems(gameAudio.currentTime, dt); // substitui kick/snare/vocal se a chart foi analisada
       if (settings.showDebug) {
         $("dbg-kick").style.width = `${Math.round(dsp.kickPulse * 100)}%`;
         $("dbg-sub").style.width = `${Math.round(clamp(dsp.subEnergy * 250, 0, 100))}%`;
@@ -1863,6 +1850,9 @@
       edAudioBase64 = ch.audioBase64 || "";
       edAudioMime = ch.audioMime || "audio/mpeg";
       edAudioName = ch.audioName || "audio.mp3";
+      edStems = ch.stems || null;
+      edCover = ch.cover || "";
+      updateStemsButton();
       if (edAudioBase64) {
         if (edAudioUrl) URL.revokeObjectURL(edAudioUrl);
         const bytes = base64ToUint8ArrayChunked(edAudioBase64);
@@ -1889,6 +1879,8 @@
         audioMime: edAudioMime,
         audioName: edAudioName,
         audioBase64: edAudioBase64,
+        stems: edStems || undefined,
+        cover: edCover || undefined,
         notes: [...edNotes].sort((a, b) => a.time - b.time || a.lane - b.lane)
       };
     }
@@ -2140,6 +2132,7 @@
           if (parsed.format !== "rhythme-her" || !Array.isArray(parsed.notes)) {
             throw new Error("Formato inválido");
           }
+          currentSong = null;
           startGameplay(parsed);
         } catch {
           showToast("Arquivo .her inválido ou corrompido.");
@@ -2163,6 +2156,7 @@
 
     $("btn-play-demo").addEventListener("click", () => {
       showToast("Gerando demo em memória...");
+      currentSong = null;
       setTimeout(() => startGameplay(buildDemoChartAndAudio()), 30);
     });
     $("btn-download-demo").addEventListener("click", () => {
@@ -2176,9 +2170,9 @@
     $("btn-game-pause").addEventListener("click", pauseGame);
     $("btn-pause-resume").addEventListener("click", resumeGame);
     $("btn-pause-restart").addEventListener("click", () => startGameplay(activeChart));
-    $("btn-pause-menu").addEventListener("click", returnToMenu);
+    $("btn-pause-menu").addEventListener("click", leaveGame);
     $("btn-res-replay").addEventListener("click", () => startGameplay(activeChart));
-    $("btn-res-menu").addEventListener("click", returnToMenu);
+    $("btn-res-menu").addEventListener("click", leaveGame);
 
     // Editor bindings
     $("btn-editor-back").addEventListener("click", () => { edAudio.pause(); returnToMenu(); });
@@ -2186,6 +2180,8 @@
     $("ed-audio-input").addEventListener("change", (e) => {
       const file = e.target.files[0];
       if (!file) return;
+      edStems = null; // áudio novo invalida a análise anterior
+      updateStemsButton();
       edAudioName = file.name;
       edAudioMime = file.type || "audio/mpeg";
       const reader = new FileReader();
@@ -2273,11 +2269,18 @@
     $("btn-ed-test").addEventListener("click", () => {
       if (!edAudioBase64) return showToast("Importe um áudio antes de testar.");
       edAudio.pause();
+      currentSong = null;
       startGameplay(edBuildChartObject());
     });
     $("btn-ed-export").addEventListener("click", () => {
       const ch = edBuildChartObject();
-      const safeName = ch.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "chart";
+      const safeName = `${ch.artist} - ${ch.title}`.replace(/[\\/:*?"<>|]+/g, " ").trim() || "chart";
+      if (ch.cover) {
+        const a = document.createElement("a");
+        a.href = ch.cover;
+        a.download = `${safeName}.jpg`;
+        a.click();
+      }
       downloadTextFile(`${safeName}.her`, JSON.stringify(ch), "application/json");
       showToast(`Exportado: ${safeName}.her`);
     });
@@ -2410,6 +2413,517 @@
     window.addEventListener("resize", () => {
       if (gameState === "playing" || gameState === "paused") resizeGameCanvas();
       if (gameState === "editor") resizeEditorCanvas();
+    });
+
+    // =========================================================================
+    // HTDemucs: SEPARAÇÃO DE STEMS (feita 1x no editor e gravada dentro do .her)
+    // Ref.: Michaels, A. (2026). HTDemucs Model Variant Comparison.
+    //       https://stemsplitter.github.io/research/model-comparison/
+    // O modelo entrega drums/bass/other/vocals. Kick e caixa são extraídos
+    // por filtros aplicados sobre o stem "drums".
+    // =========================================================================
+    const ORT_BASE = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/";
+    const DEMUCS_URL = "https://cdn.jsdelivr.net/npm/demucs-web@1.0.2/src/index.js";
+    const STEM_FPS = 100;
+    let edStems = null;
+    let edCover = "";
+    let stemsBusy = false;
+    let demucs = null;
+
+    // Filtro biquad (fórmulas RBJ)
+    function biquad(x, type, freq, q, sr) {
+      const w = (2 * Math.PI * freq) / sr;
+      const alpha = Math.sin(w) / (2 * q);
+      const cos = Math.cos(w);
+      let b0, b1, b2;
+      if (type === "lowpass") { b0 = (1 - cos) / 2; b1 = 1 - cos; b2 = b0; }
+      else { b0 = alpha; b1 = 0; b2 = -alpha; } // bandpass
+      const a0 = 1 + alpha, a1 = -2 * cos, a2 = 1 - alpha;
+      const y = new Float32Array(x.length);
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+      for (let i = 0; i < x.length; i++) {
+        const v = (b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0;
+        x2 = x1; x1 = x[i]; y2 = y1; y1 = v;
+        y[i] = v;
+      }
+      return y;
+    }
+
+    function rmsEnvelope(x, sr) {
+      const hop = Math.round(sr / STEM_FPS);
+      const env = new Float32Array(Math.ceil(x.length / hop));
+      for (let f = 0; f < env.length; f++) {
+        let sum = 0;
+        const end = Math.min(x.length, (f + 1) * hop);
+        for (let i = f * hop; i < end; i++) sum += x[i] * x[i];
+        env[f] = Math.sqrt(sum / hop);
+      }
+      return env;
+    }
+
+    function percentile(arr, p) {
+      const s = Float32Array.from(arr).sort();
+      return s[Math.floor((s.length - 1) * p)] || 0;
+    }
+
+    // Detecta os golpes (ataques) e guarda a força de cada um (0..255)
+    function detectOnsets(env) {
+      const n = env.length;
+      const out = new Uint8Array(n);
+      const peak = percentile(env, 0.98);
+      if (peak < 0.005) return out;
+      const flux = new Float32Array(n);
+      for (let i = 0; i < n; i++) flux[i] = Math.max(0, env[i] - (i ? env[i - 1] : 0));
+      const prefix = new Float64Array(n + 1);
+      for (let i = 0; i < n; i++) prefix[i + 1] = prefix[i] + flux[i];
+      let last = -100;
+      for (let i = 0; i < n; i++) {
+        const a = Math.max(0, i - 50), b = Math.min(n, i + 50);
+        const threshold = ((prefix[b] - prefix[a]) / (b - a)) * 1.5 + peak * 0.12;
+        if (flux[i] < threshold || i - last < 9) continue;
+        let isMax = true;
+        for (let j = Math.max(0, i - 3); j <= Math.min(n - 1, i + 3); j++) if (flux[j] > flux[i]) isMax = false;
+        if (!isMax) continue;
+        let top = 0;
+        for (let j = i; j < Math.min(n, i + 4); j++) top = Math.max(top, env[j]);
+        if (top < peak * 0.35) continue; // descarta vazamento de outras peças
+        out[i] = Math.round(clamp(top / peak, 0, 1) * 255);
+        last = i;
+      }
+      return out;
+    }
+
+    function analyzeStems(drumsMono, vocalsMono, sr) {
+      const low = biquad(biquad(drumsMono, "lowpass", 130, 0.707, sr), "lowpass", 130, 0.707, sr);
+      const body = rmsEnvelope(biquad(drumsMono, "bandpass", 220, 1.6, sr), sr);
+      const snap = rmsEnvelope(biquad(drumsMono, "bandpass", 3200, 1.0, sr), sr);
+      // Caixa = corpo E estalo ao mesmo tempo (descarta boa parte de bumbo e chimbal)
+      const snareEnv = body.map((v, i) => Math.sqrt(v * snap[i]));
+      const vocEnv = rmsEnvelope(vocalsMono, sr);
+      const vocPeak = Math.max(0.02, percentile(vocEnv, 0.98));
+      const vocal = Uint8Array.from(vocEnv, (v) => {
+        const k = v / vocPeak;
+        return k < 0.08 ? 0 : Math.round(clamp(k, 0, 1) * 255);
+      });
+      return {
+        model: "htdemucs",
+        fps: STEM_FPS,
+        kick: arrayBufferToBase64Chunked(detectOnsets(rmsEnvelope(low, sr)).buffer),
+        snare: arrayBufferToBase64Chunked(detectOnsets(snareEnv).buffer),
+        vocal: arrayBufferToBase64Chunked(vocal.buffer)
+      };
+    }
+
+    async function loadModelBytes(url, onProgress) {
+      let cache = null;
+      try {
+        cache = await caches.open("rhythme-htdemucs");
+        const hit = await cache.match(url);
+        if (hit) return await hit.arrayBuffer();
+      } catch {}
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`Falha ao baixar o modelo (${res.status})`);
+      const buf = await readWithProgress(res, onProgress);
+      try { await cache?.put(url, new Response(buf.slice(0))); } catch {}
+      return buf;
+    }
+
+    async function readWithProgress(res, onProgress) {
+      const total = Number(res.headers.get("Content-Length")) || 0;
+      if (!res.body) return res.arrayBuffer();
+      const reader = res.body.getReader();
+      const chunks = [];
+      let loaded = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        loaded += value.length;
+        onProgress?.(loaded, total);
+      }
+      return new Blob(chunks).arrayBuffer();
+    }
+
+    function updateStemsButton() {
+      if (!stemsBusy) $("btn-ed-stems").textContent = edStems ? "✓ Stems HTDemucs" : "Separar stems (HTDemucs)";
+    }
+
+    async function runStemSeparation() {
+      if (stemsBusy) return;
+      if (!edAudioBase64) return showToast("Importe um áudio primeiro.");
+      if (!navigator.gpu && !confirm("Este navegador não tem WebGPU: a separação pode demorar muitos minutos. Continuar?")) return;
+      stemsBusy = true;
+      const btn = $("btn-ed-stems");
+      const audioAtStart = edAudioBase64;
+      try {
+        btn.textContent = "Preparando áudio...";
+        dsp.ensureContext();
+        const bytes = base64ToUint8ArrayChunked(audioAtStart);
+        const decoded = await dsp.ctx.decodeAudioData(bytes.buffer);
+        const SR = 44100; // taxa exigida pelo HTDemucs
+        const off = new OfflineAudioContext(2, Math.ceil(decoded.duration * SR), SR);
+        const src = off.createBufferSource();
+        src.buffer = decoded;
+        src.connect(off.destination);
+        src.start();
+        const audio = await off.startRendering();
+
+        if (!demucs) {
+          const [ort, lib] = await Promise.all([import(ORT_BASE + "ort.webgpu.min.mjs"), import(DEMUCS_URL)]);
+          ort.env.wasm.wasmPaths = ORT_BASE;
+          const proc = new lib.DemucsProcessor({
+            ort,
+            onProgress: (p) => { btn.textContent = `Separando ${Math.round(p.progress * 100)}%`; }
+          });
+          const model = await loadModelBytes(lib.CONSTANTS.DEFAULT_MODEL_URL, (l, t) => {
+            btn.textContent = t ? `Modelo ${Math.round((l / t) * 100)}%` : `Modelo ${Math.round(l / 1e6)} MB`;
+          });
+          await proc.loadModel(model);
+          demucs = proc;
+        }
+
+        btn.textContent = "Separando 0%";
+        const result = await demucs.separate(audio.getChannelData(0), audio.getChannelData(1));
+        const mono = (s) => s.left.map((v, i) => (v + s.right[i]) * 0.5);
+        if (edAudioBase64 !== audioAtStart) throw new Error("O áudio mudou durante a análise.");
+        edStems = analyzeStems(mono(result.drums), mono(result.vocals), SR);
+        showToast("Stems prontos! Agora exporte o .her.", 4000);
+      } catch (err) {
+        console.error(err);
+        showToast(`Erro na separação: ${err.message || err}`, 5000);
+      } finally {
+        stemsBusy = false;
+        updateStemsButton();
+      }
+    }
+
+    // ---------- Uso dos stems durante a partida ----------
+    let stemRT = null;
+    function resetStems(stems) {
+      stemRT = null;
+      if (!stems || !stems.kick) return;
+      try {
+        stemRT = {
+          fps: stems.fps || STEM_FPS,
+          kick: base64ToUint8ArrayChunked(stems.kick),
+          snare: base64ToUint8ArrayChunked(stems.snare),
+          vocal: base64ToUint8ArrayChunked(stems.vocal),
+          last: -1, k: 0, s: 0, v: 0
+        };
+      } catch { stemRT = null; }
+    }
+
+    function applyStems(tSec, dt) {
+      const r = stemRT;
+      if (!r) return;
+      const frame = Math.floor(tSec * r.fps);
+      if (frame < r.last || frame - r.last > r.fps) r.last = frame - 1;
+      r.k = Math.max(0, r.k - dt * 5.2);
+      r.s = Math.max(0, r.s - dt * 6.5);
+      for (let i = r.last + 1; i <= frame; i++) {
+        if (r.kick[i]) r.k = r.kick[i] / 255;
+        if (r.snare[i]) r.s = r.snare[i] / 255;
+      }
+      r.last = frame;
+      r.v += ((r.vocal[frame] || 0) / 255 - r.v) * Math.min(1, dt * 10);
+      dsp.kickPulse = r.k;
+      dsp.snarePulse = r.s;
+      dsp.vocalSmooth = r.v;
+    }
+
+    // ---------- Capa do álbum ----------
+    $("btn-ed-cover").addEventListener("click", () => $("ed-cover-input").click());
+    $("ed-cover-input").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const img = await createImageBitmap(file);
+        const side = Math.min(img.width, img.height);
+        const cv = document.createElement("canvas");
+        cv.width = cv.height = 500;
+        cv.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 500, 500);
+        edCover = cv.toDataURL("image/jpeg", 0.85);
+        showToast("Capa adicionada! Ela é exportada junto com o .her.");
+      } catch {
+        showToast("Imagem inválida.");
+      }
+    });
+    $("btn-ed-stems").addEventListener("click", runStemSeparation);
+
+    // =========================================================================
+    // ONLINE: LOGIN (SUPABASE), BIBLIOTECA (GOOGLE DRIVE), PLACARES E PEDIDOS
+    // =========================================================================
+    const sb = window.supabase && CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY
+      ? window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY)
+      : null;
+    let user = null;
+    let songs = [];
+    let bestScores = new Map();
+    let currentSong = null;   // música online em jogo (null = arquivo local/demo)
+    let pendingLoad = null;
+
+    const folderId = () => {
+      const raw = CONFIG.DRIVE_FOLDER.trim();
+      const m = raw.match(/folders\/([\w-]+)/) || raw.match(/[?&]id=([\w-]+)/);
+      return m ? m[1] : raw;
+    };
+    const driveMedia = (id) =>
+      `https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true&key=${encodeURIComponent(CONFIG.GOOGLE_API_KEY)}`;
+    const show = (id, on) => $(id).classList.toggle("hidden-view", !on);
+    const userName = () => user?.user_metadata?.username || user?.email?.split("@")[0] || "";
+
+    function missingConfig() {
+      return ["SUPABASE_URL", "SUPABASE_ANON_KEY", "GOOGLE_API_KEY", "DRIVE_FOLDER"].filter((k) => !CONFIG[k]);
+    }
+
+    async function goOnline() {
+      const missing = missingConfig();
+      if (missing.length) return showToast(`Falta configurar: ${missing.join(", ")}`, 5000);
+      if (!sb) return showToast("Não foi possível carregar o Supabase. Verifique a conexão.");
+      dsp.ensureContext();
+      const { data } = await sb.auth.getSession();
+      user = data.session?.user || null;
+      if (!user) {
+        $("auth-msg").textContent = "";
+        show("auth-modal", true);
+        return;
+      }
+      openOnline();
+    }
+
+    function openOnline() {
+      returnToMenu();
+      gameState = "online";
+      show("menu-view", false);
+      show("online-view", true);
+      $("online-user").textContent = `👤 ${userName()}`;
+      loadLibrary();
+    }
+
+    function leaveGame() {
+      if (currentSong && user) openOnline();
+      else returnToMenu();
+    }
+
+    // ---------- Login sem verificação de e-mail ----------
+    async function authenticate(isSignup) {
+      const name = $("auth-user").value.trim().toLowerCase();
+      const password = $("auth-pass").value;
+      const msg = $("auth-msg");
+      if (!/^[a-z0-9_]{3,20}$/.test(name)) return (msg.textContent = "Usuário: 3 a 20 letras, números ou _.");
+      if (password.length < 6) return (msg.textContent = "A senha precisa de 6 caracteres ou mais.");
+      msg.textContent = "Aguarde...";
+      const email = `${name}@${CONFIG.AUTH_EMAIL_DOMAIN}`;
+      const { data, error } = isSignup
+        ? await sb.auth.signUp({ email, password, options: { data: { username: name } } })
+        : await sb.auth.signInWithPassword({ email, password });
+      if (error) {
+        if (/already registered/i.test(error.message)) msg.textContent = "Esse usuário já existe.";
+        else if (/invalid login/i.test(error.message)) msg.textContent = "Usuário ou senha incorretos.";
+        else msg.textContent = error.message;
+        return;
+      }
+      if (!data.session) return (msg.textContent = "Desative 'Confirm email' no painel do Supabase.");
+      user = data.session.user;
+      $("auth-pass").value = "";
+      show("auth-modal", false);
+      openOnline();
+    }
+
+    // ---------- Biblioteca ----------
+    async function listDriveFiles() {
+      const files = [];
+      let pageToken = "";
+      do {
+        const params = new URLSearchParams({
+          q: `'${folderId()}' in parents and trashed = false`,
+          fields: "nextPageToken,files(id,name)",
+          pageSize: "1000",
+          supportsAllDrives: "true",
+          includeItemsFromAllDrives: "true",
+          key: CONFIG.GOOGLE_API_KEY
+        });
+        if (pageToken) params.set("pageToken", pageToken);
+        const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params}`);
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error?.message || res.status);
+        files.push(...json.files);
+        pageToken = json.nextPageToken || "";
+      } while (pageToken);
+      return files;
+    }
+
+    // Nome do arquivo: "Artista - Título.her" + capa "Artista - Título.jpg"
+    function buildSongs(files) {
+      const covers = new Map();
+      for (const f of files) {
+        const m = f.name.match(/^(.*)\.(jpe?g|png|webp)$/i);
+        if (m) covers.set(m[1].toLowerCase(), f.id);
+      }
+      return files
+        .filter((f) => /\.her$/i.test(f.name))
+        .map((f) => {
+          const base = f.name.replace(/\.her$/i, "");
+          const cut = base.indexOf(" - ");
+          return {
+            id: f.id,
+            artist: cut > 0 ? base.slice(0, cut) : "Desconhecido",
+            title: cut > 0 ? base.slice(cut + 3) : base,
+            coverId: covers.get(base.toLowerCase()) || null
+          };
+        })
+        .sort((a, b) => a.title.localeCompare(b.title, "pt-BR"));
+    }
+
+    async function loadLibrary() {
+      $("online-status").textContent = "Carregando músicas...";
+      try {
+        const [files, scores] = await Promise.all([
+          listDriveFiles(),
+          sb.from("scores").select("song_id,score,accuracy,full_combo").eq("user_id", user.id)
+        ]);
+        songs = buildSongs(files);
+        bestScores = new Map((scores.data || []).map((s) => [s.song_id, s]));
+        renderSongs();
+        if (scores.error) $("online-status").textContent = `Placares indisponíveis: ${scores.error.message}`;
+      } catch (err) {
+        $("online-status").textContent = `Não consegui ler a pasta do Drive: ${err.message}`;
+      }
+    }
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function renderSongs() {
+      const q = $("online-search").value.trim().toLowerCase();
+      const list = songs.filter((s) => `${s.title} ${s.artist}`.toLowerCase().includes(q));
+      $("online-status").textContent = list.length ? "" : "Nenhuma música encontrada.";
+      const grid = $("song-grid");
+      grid.textContent = "";
+      for (const song of list) {
+        const card = el("div", "neon-card rounded-2xl p-2.5 flex flex-col gap-1");
+        const cover = el("div", "aspect-square rounded-xl overflow-hidden bg-gradient-to-br from-fuchsia-900 to-slate-900 flex items-center justify-center text-4xl", "♪");
+        if (song.coverId) {
+          const img = el("img", "w-full h-full object-cover");
+          img.alt = `Capa de ${song.title}`;
+          img.onload = () => { cover.textContent = ""; cover.appendChild(img); };
+          img.src = driveMedia(song.coverId);
+        }
+        const best = bestScores.get(song.id);
+        const btn = el("button", "btn-arcade mt-1 py-2 rounded-xl font-black bg-emerald-500 text-slate-950", "▶ Jogar");
+        btn.onclick = () => prepareSong(song);
+        card.append(
+          cover,
+          el("div", "font-bold text-sm truncate", song.title),
+          el("div", "text-xs text-slate-400 truncate", song.artist),
+          el("div", "text-[11px] text-yellow-300", best ? `Recorde: ${Number(best.score).toLocaleString("pt-BR")}${best.full_combo ? " • FC" : ""}` : "Sem recorde"),
+          btn
+        );
+        grid.appendChild(card);
+      }
+    }
+
+    // Carrega a chart na memória (nada é salvo no aparelho) e pede um toque para iniciar
+    async function prepareSong(song) {
+      dsp.ensureContext();
+      pendingLoad?.abort.abort();
+      const load = (pendingLoad = { abort: new AbortController(), song, chart: null });
+      $("load-title").textContent = song.title;
+      $("load-status").textContent = "Carregando...";
+      show("btn-load-start", false);
+      show("load-modal", true);
+      try {
+        const res = await fetch(driveMedia(song.id), { signal: load.abort.signal });
+        if (!res.ok) throw new Error(`Drive respondeu ${res.status}`);
+        const buf = await readWithProgress(res, (l, t) => {
+          $("load-status").textContent = t ? `Carregando ${Math.round((l / t) * 100)}%` : `Carregando ${(l / 1e6).toFixed(1)} MB`;
+        });
+        const chart = JSON.parse(new TextDecoder().decode(buf));
+        if (chart.format !== "rhythme-her" || !Array.isArray(chart.notes) || !chart.audioBase64) {
+          throw new Error("Arquivo .her inválido ou sem áudio");
+        }
+        if (pendingLoad !== load) return;
+        load.chart = chart;
+        $("load-status").textContent = "Pronto!";
+        show("btn-load-start", true);
+      } catch (err) {
+        if (err.name !== "AbortError" && pendingLoad === load) $("load-status").textContent = err.message;
+      }
+    }
+
+    function startPending() {
+      const load = pendingLoad;
+      if (!load?.chart) return;
+      pendingLoad = null;
+      currentSong = load.song;
+      show("load-modal", false);
+      show("online-view", false);
+      startGameplay(load.chart);
+    }
+
+    // ---------- Placares ----------
+    async function saveOnlineScore(accuracy, fullCombo) {
+      const label = $("res-save");
+      label.textContent = "";
+      if (!currentSong || !user || !sb) return;
+      label.textContent = "Salvando placar...";
+      const { error } = await sb.rpc("submit_score", {
+        p_song_id: currentSong.id,
+        p_title: currentSong.title,
+        p_artist: currentSong.artist,
+        p_score: score,
+        p_accuracy: accuracy,
+        p_max_combo: maxCombo,
+        p_full_combo: fullCombo
+      });
+      label.textContent = error ? `Placar não salvo: ${error.message}` : "Placar salvo na sua conta ✓";
+    }
+
+    // ---------- Pedidos de músicas ----------
+    async function loadRequests() {
+      const box = $("req-list");
+      box.textContent = "";
+      const { data } = await sb.from("song_requests").select("song,artist,status")
+        .eq("user_id", user.id).order("created_at", { ascending: false }).limit(10);
+      for (const r of data || []) box.appendChild(el("div", "bg-white/5 rounded-lg px-2 py-1", `${r.song} — ${r.artist} (${r.status})`));
+    }
+
+    $("btn-online").addEventListener("click", goOnline);
+    $("btn-online-back").addEventListener("click", returnToMenu);
+    $("btn-refresh").addEventListener("click", loadLibrary);
+    $("online-search").addEventListener("input", renderSongs);
+    $("btn-logout").addEventListener("click", async () => {
+      await sb.auth.signOut();
+      user = null;
+      currentSong = null;
+      returnToMenu();
+    });
+    $("auth-form").addEventListener("submit", (e) => { e.preventDefault(); authenticate(false); });
+    $("btn-signup").addEventListener("click", () => authenticate(true));
+    $("btn-auth-cancel").addEventListener("click", () => show("auth-modal", false));
+    $("btn-load-start").addEventListener("click", startPending);
+    $("btn-load-cancel").addEventListener("click", () => {
+      pendingLoad?.abort.abort();
+      pendingLoad = null;
+      show("load-modal", false);
+    });
+    $("btn-request").addEventListener("click", () => { show("request-modal", true); loadRequests(); });
+    $("btn-req-close").addEventListener("click", () => show("request-modal", false));
+    $("request-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const { error } = await sb.from("song_requests").insert({
+        song: $("req-song").value.trim(),
+        artist: $("req-artist").value.trim(),
+        note: $("req-note").value.trim()
+      });
+      if (error) return showToast(`Erro ao enviar: ${error.message}`, 4000);
+      $("request-form").reset();
+      showToast("Pedido enviado!");
+      loadRequests();
     });
 
     // Inicialização
