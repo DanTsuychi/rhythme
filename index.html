@@ -415,7 +415,7 @@
       <button id="btn-ed-stop" class="btn-arcade px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/15 font-bold">■ Stop</button>
       <button id="btn-ed-rec" class="btn-arcade px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-300 font-bold">● REC (Tempo Real)</button>
 
-      <span id="ed-time-display" class="font-mono text-cyan-300 min-w-[92px]">0:00 / 0:00</span>
+      <span id="ed-time-display" class="font-mono text-cyan-300 min-w-[128px]">0:00 / 0:00</span>
 
       <select id="ed-speed" class="bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-white">
         <option value="0.5">0.5x</option>
@@ -468,7 +468,7 @@
     </div>
 
     <!-- Timeline Canvas -->
-    <div id="ed-canvas-wrap" class="flex-1 relative overflow-hidden bg-[#06040d]">
+    <div id="ed-canvas-wrap" title="Scroll ou setas ← →: 10 ms (com Shift: 100 ms)" class="flex-1 relative overflow-hidden bg-[#06040d]">
       <canvas id="ed-canvas" class="block w-full h-full cursor-crosshair"></canvas>
     </div>
 
@@ -1917,7 +1917,11 @@
       return Math.max(0, Math.round(edBeatOffset + Math.round((ms - edBeatOffset) / stepMs) * stepMs));
     }
 
+    let edBuffer = null;      // áudio decodificado, usado no "scrub"
+    let edScrubSource = null;
+
     function edComputeWaveform(arrayBuffer) {
+      edBuffer = null;
       try {
         dsp.ensureContext();
         dsp.ctx.decodeAudioData(arrayBuffer.slice(0), (decoded) => {
@@ -1935,6 +1939,7 @@
             wf[i] = max;
           }
           edWaveform = Array.from(wf);
+          edBuffer = decoded;
         }, () => { edWaveform = []; });
       } catch {
         edWaveform = [];
@@ -2044,7 +2049,8 @@
       const durSec = edAudio.duration || Math.max(30, curSec + 10);
       const playheadX = w * 0.22;
 
-      $("ed-time-display").textContent = `${formatTime(curSec)} / ${formatTime(durSec)}`;
+      const curMs = Math.round(curSec * 1000);
+      $("ed-time-display").textContent = `${formatTime(curMs / 1000)}.${String(curMs % 1000).padStart(3, "0")} / ${formatTime(durSec)}`;
       if (!edAudio.paused) {
         $("ed-seeker").value = Math.round((curSec / durSec) * 1000);
         if ($("ed-metronome").checked) {
@@ -2149,6 +2155,65 @@
 
       edRafId = requestAnimationFrame(edRenderLoop);
     }
+
+    // ---------- Navegação precisa (scroll e setas) ----------
+    const SCRUB_STEP = 0.01;      // 10 ms
+    const SCRUB_STEP_FAST = 0.1;  // 100 ms (com Shift)
+    const SCRUB_PREVIEW = 0.09;   // duração do trecho tocado
+
+    function edPlayScrub(time) {
+      if (!edBuffer) return;
+      dsp.ensureContext();
+      try { edScrubSource?.stop(); } catch {}
+      const ctx = dsp.ctx;
+      const source = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      const now = ctx.currentTime;
+      source.buffer = edBuffer;
+      source.playbackRate.value = Number($("ed-speed").value) || 1;
+      // entrada e saída suaves para não estalar
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(1, now + 0.005);
+      gain.gain.setValueAtTime(1, now + SCRUB_PREVIEW - 0.015);
+      gain.gain.linearRampToValueAtTime(0, now + SCRUB_PREVIEW);
+      source.connect(gain);
+      gain.connect(ctx.destination);
+      source.start(now, Math.min(time, Math.max(0, edBuffer.duration - 0.01)));
+      source.stop(now + SCRUB_PREVIEW);
+      edScrubSource = source;
+    }
+
+    function edNudge(seconds) {
+      const duration = edAudio.duration;
+      if (!duration) return;
+      const time = clamp(Math.round((edAudio.currentTime + seconds) * 1000) / 1000, 0, duration);
+      edAudio.currentTime = time;
+      edLastBeat = -1;
+      $("ed-seeker").value = Math.round((time / duration) * 1000);
+      if (edAudio.paused) edPlayScrub(time);
+    }
+
+    let edWheelSum = 0;
+    edCanvas.addEventListener("wheel", (e) => {
+      if (e.ctrlKey) return; // mantém o zoom do navegador
+      e.preventDefault();
+      const delta = e.deltaY || e.deltaX; // Shift+scroll vira deltaX em alguns navegadores
+      if (e.deltaMode !== 0) return edNudge(Math.sign(delta) * (e.shiftKey ? SCRUB_STEP_FAST : SCRUB_STEP));
+      edWheelSum += delta;
+      const steps = Math.trunc(edWheelSum / 50);
+      if (!steps) return;
+      edWheelSum -= steps * 50;
+      edNudge(clamp(steps, -3, 3) * (e.shiftKey ? SCRUB_STEP_FAST : SCRUB_STEP));
+    }, { passive: false });
+
+    window.addEventListener("keydown", (e) => {
+      if (gameState !== "editor" || (e.code !== "ArrowLeft" && e.code !== "ArrowRight")) return;
+      if (settings.keys.includes(e.code) || e.ctrlKey || e.altKey || e.metaKey) return;
+      const t = e.target;
+      if (t.tagName === "TEXTAREA" || t.tagName === "SELECT" || (t.tagName === "INPUT" && !["range", "checkbox"].includes(t.type))) return;
+      e.preventDefault();
+      edNudge((e.code === "ArrowRight" ? 1 : -1) * (e.shiftKey ? SCRUB_STEP_FAST : SCRUB_STEP));
+    });
 
     function edHitTest(mx, my) {
       const w = edCanvas.clientWidth;
