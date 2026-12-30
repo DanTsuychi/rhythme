@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Rhythmé — Jogo de Ritmo & Editor .her</title>
+  <title>Rhythmé — Jogo de Ritmo open source free</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
@@ -132,13 +132,13 @@
       <div class="absolute bottom-0 right-1/4 w-80 h-80 rounded-full bg-emerald-500/15"></div>
     </div>
 
-    <div id="drop-zone" class="neon-card relative z-10 w-full max-w-xl rounded-3xl p-6 sm:p-8 flex flex-col items-center text-center border-2 border-dashed border-fuchsia-500/40 transition-colors">
+    <div id="drop-zone" class="neon-card relative z-10 w-full max-w-xl rounded-3xl p-6 sm:p-8 flex flex-col items-center text-center border border-fuchsia-500/40">
       <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-fuchsia-500/15 border border-fuchsia-400/30 text-xs font-semibold tracking-wider uppercase text-fuchsia-300 mb-3">
         <span>DSP Interno</span>
         <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-        <span>60Hz–120Hz</span>
+        <span>otimizado!</span>
         <span class="w-1.5 h-1.5 rounded-full bg-yellow-400"></span>
-        <span>Formato .her</span>
+        <span>charts gratuitas</span>
       </div>
 
       <h1 class="logo-title text-5xl sm:text-7xl leading-none mb-2">Rhythmé</h1>
@@ -146,18 +146,9 @@
         Jogo de ritmo estilo arcade com luzes reativas em tempo real, áudio separado internamente e editor de charts em arquivo único <code class="text-fuchsia-300 font-semibold">.her</code>.
       </p>
 
-      <!-- Jogar Online -->
+      <!-- Jogar (biblioteca online) -->
       <button id="btn-online" class="btn-arcade w-full py-4 px-6 rounded-2xl font-extrabold text-lg text-slate-950 bg-gradient-to-r from-cyan-300 via-sky-300 to-fuchsia-300 shadow-lg shadow-cyan-700/30 mb-3">
-        🌐 Jogar Online
-      </button>
-
-      <!-- Botão principal: Carregar .her -->
-      <input type="file" id="menu-her-input" accept=".her,.json" class="hidden" />
-      <button id="btn-load-her" class="btn-arcade w-full py-4 px-6 rounded-2xl font-extrabold text-lg text-white bg-gradient-to-r from-fuchsia-600 via-pink-600 to-purple-600 hover:from-fuchsia-500 hover:to-purple-500 shadow-lg shadow-fuchsia-700/40 flex items-center justify-center gap-3 mb-3">
-        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1M12 12V4m0 0l-3.5 3.5M12 4l3.5 3.5"/>
-        </svg>
-        Carregar arquivo .her (Jogar)
+        ▶ Jogar
       </button>
 
       <!-- Demo embutida -->
@@ -165,9 +156,6 @@
         <button id="btn-play-demo" class="btn-arcade flex-1 py-3.5 px-5 rounded-2xl font-bold text-slate-950 bg-gradient-to-r from-emerald-400 to-lime-300 hover:from-emerald-300 hover:to-lime-200 shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2">
           <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
           Jogar Demo Embutida
-        </button>
-        <button id="btn-download-demo" class="btn-arcade py-3.5 px-4 rounded-2xl font-semibold text-xs sm:text-sm text-emerald-300 bg-emerald-500/10 border border-emerald-400/30 hover:bg-emerald-500/20">
-          Baixar Demo .her
         </button>
       </div>
 
@@ -189,7 +177,7 @@
       </div>
 
       <p class="mt-5 text-xs text-slate-400">
-        Arraste e solte um arquivo <span class="text-fuchsia-300 font-medium">.her</span> aqui • Teclas padrão:
+        Teclas padrão:
         <span id="menu-keys-hint" class="text-slate-200 font-mono font-bold">A S J K L + ESPAÇO</span>
       </p>
     </div>
@@ -375,6 +363,7 @@
         </div>
       </div>
 
+      <p id="cfg-hz" class="text-xs text-slate-400 mt-3"></p>
       <div class="mt-5 flex justify-end">
         <button id="btn-save-settings" class="btn-arcade px-6 py-2.5 rounded-2xl font-bold bg-gradient-to-r from-fuchsia-600 to-cyan-500 text-white">Salvar e Fechar</button>
       </div>
@@ -2734,46 +2723,10 @@
     // =========================================================================
     // EVENTOS GERAIS DE MENU, ARQUIVO, TECLADO E TOUCH
     // =========================================================================
-    function handleHerFile(file) {
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        try {
-          const parsed = JSON.parse(reader.result);
-          if (parsed.format !== "rhythme-her" || !Array.isArray(parsed.notes)) {
-            throw new Error("Formato inválido");
-          }
-          currentSong = null;
-          startGameplay(parsed);
-        } catch {
-          showToast("Arquivo .her inválido ou corrompido.");
-        }
-      };
-      reader.readAsText(file);
-    }
-
-    $("btn-load-her").addEventListener("click", () => $("menu-her-input").click());
-    $("menu-her-input").addEventListener("change", (e) => handleHerFile(e.target.files[0]));
-
-    // Drag and drop na Tela Inicial
-    const dz = $("drop-zone");
-    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("border-emerald-400"); });
-    dz.addEventListener("dragleave", () => dz.classList.remove("border-emerald-400"));
-    dz.addEventListener("drop", (e) => {
-      e.preventDefault();
-      dz.classList.remove("border-emerald-400");
-      handleHerFile(e.dataTransfer.files[0]);
-    });
-
     $("btn-play-demo").addEventListener("click", () => {
       showToast("Gerando demo em memória...");
       currentSong = null;
       setTimeout(() => startGameplay(buildDemoChartAndAudio()), 30);
-    });
-    $("btn-download-demo").addEventListener("click", () => {
-      const demo = buildDemoChartAndAudio();
-      downloadTextFile("rhythme-demo.her", JSON.stringify(demo), "application/json");
-      showToast("Demo .her baixada!");
     });
     $("btn-open-editor").addEventListener("click", () => openEditor(false));
 
@@ -3045,7 +2998,24 @@
       remappingTarget = null;
       renderKeybindGrid();
       $("settings-modal").classList.remove("hidden-view");
+      measureScreen();
     });
+
+    // Quantos quadros por segundo o navegador entrega com a tela parada (sem o jogo rodando)
+    function measureScreen() {
+      const label = $("cfg-hz");
+      label.textContent = "Medindo a tela...";
+      let frames = 0, start = 0;
+      const step = (now) => {
+        if (!start) start = now;
+        else frames++;
+        if (now - start < 1500) return requestAnimationFrame(step);
+        const fps = Math.round((frames * 1000) / (now - start));
+        label.textContent = `Seu aparelho está entregando ${fps} quadros por segundo.` +
+          (fps <= 35 ? " O limite vem do sistema: confira o Modo Pouca Energia e se o aparelho está quente." : "");
+      };
+      requestAnimationFrame(step);
+    }
     $("cfg-speed").addEventListener("input", (e) => $("cfg-speed-val").textContent = `${Number(e.target.value).toFixed(1)}x`);
     $("cfg-offset").addEventListener("input", (e) => $("cfg-offset-val").textContent = `${e.target.value} ms`);
     $("btn-reset-keys").addEventListener("click", () => {
@@ -3430,7 +3400,8 @@
             coverId: covers.get(key(f.name)) || null
           };
         })
-        .sort((a, b) => a.title.localeCompare(b.title, "pt-BR"));
+        .sort((a, b) => a.artist.localeCompare(b.artist, "pt-BR", { sensitivity: "base" })
+          || a.title.localeCompare(b.title, "pt-BR", { numeric: true }));
     }
 
     async function loadLibrary() {
@@ -3570,15 +3541,15 @@
       const list = $("rank-list");
       const status = $("rank-status");
       list.textContent = "";
-      if (mode === "song" && !songs.length) return (status.textContent = "Nenhuma música na biblioteca.");
+      if (!songs.length) return (status.textContent = "Nenhuma música carregada na biblioteca. Toque em Atualizar e tente de novo.");
       status.textContent = "Carregando...";
       const { data, error } = mode === "general"
-        ? await sb.rpc("ranking_geral")
+        ? await sb.rpc("ranking_geral", { p_song_ids: songs.map((s) => s.id) })
         : await sb.rpc("ranking_musica", { p_song_id: $("rank-song").value });
       if (request !== rankRequest) return;
       if (error) return (status.textContent = `Ranking indisponível: ${error.message}`);
       status.textContent = data.length
-        ? (mode === "general" ? "Soma do melhor placar em cada música" : "Melhor placar de cada jogador")
+        ? (mode === "general" ? "Soma do melhor placar em cada música disponível" : "Melhor placar de cada jogador")
         : "Ainda não há pontuações.";
       for (const r of data) {
         const row = el("div", `flex items-center gap-2 rounded-xl px-3 py-2 ${r.eh_voce ? "bg-yellow-500/25 border border-yellow-400/50" : "bg-white/5"}`);
