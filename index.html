@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="apple-touch-icon" href="assets/logo.png" />
-  <title>Rhythmé — Jogo de Ritmo</title>
+  <title>Rhythmé — Jogo de Ritmo & Editor .her</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
@@ -175,7 +175,24 @@
       background: rgba(192, 38, 211, 0.5);
       border-radius: 999px;
     }
-  </style>
+   
+    #lights-webgl{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.42;mix-blend-mode:screen;z-index:1}
+    #game-view > :not(#game-canvas):not(#lights-webgl){z-index:2}
+    .btn-arcade{transition:transform .12s ease,filter .12s ease,box-shadow .12s ease}
+    .btn-arcade:active{transform:scale(.94);filter:brightness(1.5);box-shadow:0 0 22px rgba(80,220,255,.5)}
+    #menu-view{isolation:isolate}
+    #menu-view:before{content:"";position:absolute;inset:-20%;z-index:-1;background:radial-gradient(ellipse at 20% 30%,rgba(168,85,247,.3),transparent 40%),radial-gradient(ellipse at 75% 70%,rgba(6,182,212,.24),transparent 42%),linear-gradient(130deg,#070510,#120725,#04121b);background-size:160% 160%;animation:menuFlow 12s ease-in-out infinite alternate}
+    @keyframes menuFlow{0%{transform:translate(-2%,1%) rotate(0deg);background-position:0% 20%}100%{transform:translate(2%,-1%) rotate(2deg);background-position:100% 80%}}
+    .lets-rock{font-size:clamp(3rem,12vw,8rem);font-style:italic;color:#fff;text-shadow:0 0 8px #fff,0 0 25px #ff00e6,0 0 55px #00eaff;animation:rockPulse .16s steps(2,end) infinite}
+    @keyframes rockPulse{0%{transform:translate(-3px,2px) skew(-4deg);filter:hue-rotate(0)}100%{transform:translate(3px,-2px) skew(4deg);filter:hue-rotate(80deg)}}
+    .hud-shake{animation:hudShake .08s linear infinite}
+    @keyframes hudShake{0%{transform:translate(0,0)}25%{transform:translate(4px,-3px)}50%{transform:translate(-4px,3px)}75%{transform:translate(3px,4px)}100%{transform:translate(-3px,-4px)}}
+    .spark-burst{filter:drop-shadow(0 -12px 14px #ffdc44) drop-shadow(0 -25px 25px #ff00e6)}
+    #results-modal{animation:resultGlitch .7s steps(2,end)}
+    @keyframes resultGlitch{0%{clip-path:inset(40% 0 50% 0);transform:translateX(-12px);filter:hue-rotate(100deg)}20%{clip-path:inset(10% 0 70% 0);transform:translateX(12px)}45%{clip-path:inset(70% 0 5% 0);transform:translateX(-8px);filter:contrast(2)}70%{clip-path:inset(0);transform:translateX(5px)}100%{clip-path:inset(0);transform:none;filter:none}}
+    .brush-transition{position:fixed;inset:0;z-index:100;background:#05030a;pointer-events:none;animation:brushWipe .55s ease-in-out}
+    @keyframes brushWipe{0%{clip-path:polygon(0 0,0 0,0 100%,0 100%)}45%{clip-path:polygon(0 0,100% 0,92% 100%,0 100%)}100%{clip-path:polygon(0 0,0 0,0 100%,0 100%)}}
+</style>
 </head>
 <body class="w-full h-full">
 
@@ -269,6 +286,7 @@
        ======================================================================= -->
   <section id="game-view" class="hidden-view fixed inset-0 w-full h-full bg-[#05030a] overflow-hidden">
     <canvas id="game-canvas" class="block w-full h-full"></canvas>
+    <canvas id="lights-webgl" aria-hidden="true"></canvas>
 
     <!-- HUD OBRIGATÓRIO: CANTO SUPERIOR ESQUERDO (PONTUADOR + INDICADOR LOGO ABAIXO) -->
     <div class="pointer-events-none fixed top-3 left-3 sm:top-4 sm:left-4 z-20 flex flex-col items-start gap-1">
@@ -350,6 +368,7 @@
         <p id="pause-penalty" class="text-sm font-bold text-rose-300"></p>
         <button id="btn-pause-resume" class="btn-arcade py-3 rounded-2xl font-bold bg-emerald-500 text-slate-950">Continuar</button>
         <button id="btn-pause-restart" class="btn-arcade py-3 rounded-2xl font-bold bg-fuchsia-600 text-white">Reiniciar</button>
+        <button id="btn-pause-settings" class="btn-arcade py-3 rounded-2xl font-bold bg-cyan-500/20 text-cyan-200 border border-cyan-300/30">Configurações</button>
         <button id="btn-pause-menu" class="btn-arcade py-3 rounded-2xl font-bold bg-white/10 text-slate-200 border border-white/15">Voltar</button>
       </div>
     </div>
@@ -1448,7 +1467,7 @@
     let penalty = 0;
     let countdownToken = 0;
     const finalScore = () => Math.max(0, score - penalty);
-    const penaltyFor = (n) => PAUSE_TIERS.find(([limit]) => n <= limit)[1];
+    const penaltyFor = (n) => n < 3 ? 0 : PAUSE_TIERS.find(([limit]) => n <= limit)[1];
     const POPUP_MILESTONES = [67, 100, 200, 300, 450];
 
     function resizeGameCanvas() {
@@ -1536,26 +1555,36 @@
       $("countdown").classList.remove("hidden-view");
       $("countdown-num").textContent = "…";
       renderGameScene(getSongTimeMs(), 0);
-      try {
-        await gameAudio.ready;
-      } catch {
+      try { await gameAudio.ready; } catch {
         if (token !== countdownToken) return;
         showToast("Não consegui abrir o áudio desta música.", 4000);
         return returnToMenu();
       }
-      let n = 3;
-      const tick = () => {
-        if (token !== countdownToken || gameState !== "countdown") return;
-        if (n === 0) return beginPlaying();
-        $("countdown-num").textContent = n--;
-        setTimeout(tick, 1000);
-      };
-      tick();
+      if (token !== countdownToken) return;
+      $("countdown-num").textContent = "LET'S ROCK!";
+      $("countdown-num").classList.add("lets-rock");
+      $("game-view").classList.add("hud-shake");
+      $("game-canvas").classList.add("spark-burst");
+      // A pista anima antes da chart, criando uma entrada mais gradual.
+      gameState = "countdown";
+      lastFrameTime = performance.now();
+      rafId = requestAnimationFrame(gameLoop);
+      setTimeout(() => {
+        if (token !== countdownToken) return;
+        $("countdown-num").classList.remove("lets-rock");
+        $("countdown-num").textContent = "";
+        $("game-view").classList.remove("hud-shake");
+        $("game-canvas").classList.remove("spark-burst");
+        setTimeout(() => { if (token === countdownToken) beginPlaying(); }, 2000);
+      }, 2000);
     }
 
     function cancelCountdown() {
       countdownToken++;
       $("countdown").classList.add("hidden-view");
+      $("countdown-num").classList.remove("lets-rock");
+      $("game-view").classList.remove("hud-shake");
+      $("game-canvas").classList.remove("spark-burst");
     }
 
     function beginPlaying() {
@@ -1564,7 +1593,6 @@
       watchTime = -1;
       gameState = "playing";
       gameAudio.play().catch(() => {
-        // Se o navegador bloquear, pausa sem cobrar penalidade
         gameState = "paused";
         $("pause-penalty").textContent = "Toque em Continuar para liberar o áudio.";
         $("pause-modal").classList.remove("hidden-view");
@@ -1592,7 +1620,7 @@
       const cost = penaltyFor(pauseCount);
       penalty += cost;
       $("pause-penalty").textContent =
-        `Pausa ${pauseCount}: -${cost.toLocaleString("pt-BR")} pontos. Próxima: -${penaltyFor(pauseCount + 1).toLocaleString("pt-BR")}.`;
+        cost ? `Pausa ${pauseCount}: -${cost.toLocaleString("pt-BR")} pontos. Próxima: -${penaltyFor(pauseCount + 1).toLocaleString("pt-BR")}.` : `Pausa ${pauseCount}: sem penalidade. A penalidade começa na pausa 3.`;
       updateHUD();
       $("pause-modal").classList.remove("hidden-view");
     }
@@ -1756,7 +1784,7 @@
 
       if (note.special) {
         buzz(35); // choque curto na nota estrela
-        specialEnergy = clamp(specialEnergy + 22, 0, 100);
+        specialEnergy = clamp(specialEnergy + 12, 0, 100);
         shakeStrength = Math.max(shakeStrength, 16); // tremor forte em nota especial
       }
       // Notas normais NÃO carregam a barra: somente notas estrela.
@@ -1834,8 +1862,8 @@
       const isMobile = w < 640;
       const topY = h * 0.14;
       const hitY = h - (isMobile ? 110 : 100);
-      const bottomW = Math.min(w * (isMobile ? 0.96 : 0.64), 680);
-      const topW = bottomW * 0.28;
+      const bottomW = Math.min(w * (isMobile ? 0.99 : 0.78), 820);
+      const topW = bottomW * 0.42;
       const cx = w * 0.5;
       return { w, h, topY, hitY, bottomW, topW, cx };
     }
@@ -2798,10 +2826,11 @@
     // Pausa e Resultados
     $("btn-game-pause").addEventListener("click", pauseGame);
     $("btn-pause-resume").addEventListener("click", resumeGame);
-    $("btn-pause-restart").addEventListener("click", () => startGameplay(activeChart));
-    $("btn-pause-menu").addEventListener("click", leaveGame);
-    $("btn-res-replay").addEventListener("click", () => startGameplay(activeChart));
-    $("btn-res-menu").addEventListener("click", leaveGame);
+    $("btn-pause-settings").addEventListener("click", () => $("settings-modal").classList.remove("hidden-view"));
+    $("btn-pause-restart").addEventListener("click", transitionRestart);
+    $("btn-pause-menu").addEventListener("click", transitionToMenu);
+    $("btn-res-replay").addEventListener("click", transitionRestart);
+    $("btn-res-menu").addEventListener("click", transitionToMenu);
 
     // Editor bindings
     $("btn-editor-back").addEventListener("click", () => { edAudio.pause(); returnToMenu(); });
@@ -3408,6 +3437,26 @@
       show("online-view", true);
       $("online-user").textContent = `👤 ${userName()}`;
       loadLibrary();
+    }
+
+    function transitionRestart() {
+      const wipe = document.createElement("div");
+      wipe.className = "brush-transition";
+      document.body.appendChild(wipe);
+      setTimeout(() => { startGameplay(activeChart); wipe.remove(); }, 260);
+    }
+    function transitionToMenu() {
+      const veil = document.createElement("div");
+      veil.style.cssText = "position:fixed;inset:0;background:#000;z-index:999;pointer-events:none;animation:resultGlitch .45s steps(2,end)";
+      document.body.appendChild(veil);
+      cancelCountdown();
+      gameAudio.pause();
+      gameState = "menu";
+      setTimeout(() => {
+        leaveGame();
+        veil.style.animation = "none";
+        setTimeout(() => { veil.style.animation = "resultGlitch .45s steps(2,end) reverse"; setTimeout(() => veil.remove(), 450); }, 1000);
+      }, 450);
     }
 
     function leaveGame() {
@@ -4122,6 +4171,26 @@
     }
 
     // Inicialização
+    // Luzes reativas em WebGL (overlay shader animado, sem bloquear input).
+    function initReactiveLights() {
+      const canvas = $("lights-webgl");
+      let gl;
+      try { gl = canvas.getContext("webgl", { alpha:true, antialias:false, premultipliedAlpha:false }); } catch {}
+      if (!gl) { canvas.style.display = "none"; return; }
+      const compile = (type, source) => { const sh=gl.createShader(type); gl.shaderSource(sh,source); gl.compileShader(sh); if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(sh)); return sh; };
+      try {
+        const vs=compile(gl.VERTEX_SHADER,"attribute vec2 p; void main(){gl_Position=vec4(p,0.,1.);}");
+        const fs=compile(gl.FRAGMENT_SHADER,"precision mediump float; uniform float t; uniform vec2 r; void main(){vec2 uv=gl_FragCoord.xy/r; float a=sin(t*1.7+uv.x*8.)*cos(t+uv.y*6.); float b=sin(t*.8+length(uv-.5)*12.); vec3 c=mix(vec3(.45,.02,.9),vec3(.0,.8,1.),uv.x); float glow=max(0.,a*.18+b*.12); gl_FragColor=vec4(c*glow,glow*.55);}");
+        const pr=gl.createProgram(); gl.attachShader(pr,vs); gl.attachShader(pr,fs); gl.linkProgram(pr); gl.useProgram(pr);
+        const buf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+        const loc=gl.getAttribLocation(pr,"p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+        const timeLoc=gl.getUniformLocation(pr,"t"), resLoc=gl.getUniformLocation(pr,"r");
+        const render=now=>{if(!canvas.isConnected)return; const d=Math.min(devicePixelRatio||1,1.25); const w=innerWidth,h=innerHeight;if(canvas.width!==w*d||canvas.height!==h*d){canvas.width=w*d;canvas.height=h*d;gl.viewport(0,0,canvas.width,canvas.height);}gl.uniform1f(timeLoc,now*.001);gl.uniform2f(resLoc,canvas.width,canvas.height);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);requestAnimationFrame(render);};
+        requestAnimationFrame(render);
+      } catch { canvas.style.display="none"; }
+    }
+    initReactiveLights();
+
     initSprites();
     applyKeyLabelsToUI();
   })();
