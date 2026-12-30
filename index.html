@@ -1,0 +1,3818 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Rhythmé — Jogo de Ritmo & Editor .her</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    /* =========================================================================
+       ESTILOS GERAIS & ESTÉTICA ARCADE NEON (ZERO FILTER:BLUR EM LOOP)
+       ========================================================================= */
+    :root {
+      --neon-purple: #c026d3;
+      --neon-magenta: #ec4899;
+      --neon-green: #22c55e;
+      --neon-yellow: #facc15;
+      --neon-cyan: #06b6d4;
+      --bg-deep: #07050f;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-user-select: none; /* Safari iOS exige o prefixo */
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    input, textarea { -webkit-user-select: text; user-select: text; }
+    #game-view, #game-view * { touch-action: none; }
+    html, body { overscroll-behavior: none; }
+    button { touch-action: manipulation; }
+    /* No celular o botão de especial sai de cima das pistas e vai para a lateral */
+    @media (pointer: coarse) {
+      #touch-special-btn {
+        position: fixed; right: 4px; width: 58px; height: 58px; padding: 0;
+        border-radius: 9999px; font-size: 0; z-index: 25;
+      }
+      #touch-special-btn::before { content: "★"; font-size: 28px; line-height: 1; }
+    }
+    #hud-judgment { text-shadow: 0 2px 8px rgba(0,0,0,0.9); }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 0%, #1a0b2e 0%, #090612 55%, #040308 100%);
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    .hidden-view {
+      display: none !important;
+    }
+
+    .logo-title {
+      font-weight: 900;
+      letter-spacing: -0.04em;
+      background: linear-gradient(90deg, #f0abfc 0%, #ec4899 30%, #facc15 65%, #4ade80 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      text-shadow: 0 0 28px rgba(236, 72, 153, 0.35);
+    }
+
+    .neon-card {
+      background: rgba(15, 11, 28, 0.82);
+      border: 1px solid rgba(192, 38, 211, 0.35);
+      box-shadow: 0 10px 35px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .btn-arcade {
+      transition: transform 0.08s ease, box-shadow 0.12s ease, background 0.12s ease;
+    }
+    .btn-arcade:active {
+      transform: scale(0.96);
+    }
+
+    /* Botões Touch do Gameplay */
+    .touch-lane-btn {
+      touch-action: none;
+      transition: transform 0.04s linear, background-color 0.04s linear;
+    }
+    .touch-lane-btn.active {
+      transform: scale(0.94) translateY(3px);
+    }
+
+    /* Animações leves (apenas transform/opacity = GPU accelerated) */
+    @keyframes judgmentPop {
+      0% { transform: scale(1.45); opacity: 1; }
+      35% { transform: scale(1.0); opacity: 1; }
+      100% { transform: scale(0.95); opacity: 0.75; }
+    }
+    .animate-judgment {
+      animation: judgmentPop 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.2) forwards;
+    }
+
+    @keyframes comboPopupAnim {
+      0% { transform: translate(-50%, -50%) scale(0.45) rotate(-3deg); opacity: 0; }
+      15% { transform: translate(-50%, -50%) scale(1.12) rotate(2deg); opacity: 1; }
+      70% { transform: translate(-50%, -50%) scale(1.0) rotate(0deg); opacity: 1; }
+      100% { transform: translate(-50%, -62%) scale(1.15) rotate(0deg); opacity: 0; }
+    }
+    .animate-combo-popup {
+      animation: comboPopupAnim 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Scrollbar discreta para modais e editor */
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(255, 255, 255, 0.04);
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(192, 38, 211, 0.5);
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body class="w-full h-full">
+
+  <!-- =======================================================================
+       1. TELA INICIAL (MENU PRINCIPAL)
+       ======================================================================= -->
+  <section id="menu-view" class="w-full h-full flex flex-col items-center justify-center p-4 overflow-y-auto custom-scroll relative">
+    <!-- Glow decorativo estático (sem animação pesada) -->
+    <div class="pointer-events-none fixed inset-0 overflow-hidden">
+      <div class="absolute -top-24 left-1/4 w-96 h-96 rounded-full bg-fuchsia-600/20"></div>
+      <div class="absolute bottom-0 right-1/4 w-80 h-80 rounded-full bg-emerald-500/15"></div>
+    </div>
+
+    <div id="drop-zone" class="neon-card relative z-10 w-full max-w-xl rounded-3xl p-6 sm:p-8 flex flex-col items-center text-center border-2 border-dashed border-fuchsia-500/40 transition-colors">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-fuchsia-500/15 border border-fuchsia-400/30 text-xs font-semibold tracking-wider uppercase text-fuchsia-300 mb-3">
+        <span>DSP Interno</span>
+        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+        <span>60Hz–120Hz</span>
+        <span class="w-1.5 h-1.5 rounded-full bg-yellow-400"></span>
+        <span>Formato .her</span>
+      </div>
+
+      <h1 class="logo-title text-5xl sm:text-7xl leading-none mb-2">Rhythmé</h1>
+      <p class="text-slate-300 text-sm sm:text-base mb-6 max-w-md">
+        Jogo de ritmo estilo arcade com luzes reativas em tempo real, áudio separado internamente e editor de charts em arquivo único <code class="text-fuchsia-300 font-semibold">.her</code>.
+      </p>
+
+      <!-- Jogar Online -->
+      <button id="btn-online" class="btn-arcade w-full py-4 px-6 rounded-2xl font-extrabold text-lg text-slate-950 bg-gradient-to-r from-cyan-300 via-sky-300 to-fuchsia-300 shadow-lg shadow-cyan-700/30 mb-3">
+        🌐 Jogar Online
+      </button>
+
+      <!-- Botão principal: Carregar .her -->
+      <input type="file" id="menu-her-input" accept=".her,.json" class="hidden" />
+      <button id="btn-load-her" class="btn-arcade w-full py-4 px-6 rounded-2xl font-extrabold text-lg text-white bg-gradient-to-r from-fuchsia-600 via-pink-600 to-purple-600 hover:from-fuchsia-500 hover:to-purple-500 shadow-lg shadow-fuchsia-700/40 flex items-center justify-center gap-3 mb-3">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1M12 12V4m0 0l-3.5 3.5M12 4l3.5 3.5"/>
+        </svg>
+        Carregar arquivo .her (Jogar)
+      </button>
+
+      <!-- Demo embutida -->
+      <div class="w-full flex flex-col sm:flex-row gap-2 mb-3">
+        <button id="btn-play-demo" class="btn-arcade flex-1 py-3.5 px-5 rounded-2xl font-bold text-slate-950 bg-gradient-to-r from-emerald-400 to-lime-300 hover:from-emerald-300 hover:to-lime-200 shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2">
+          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          Jogar Demo Embutida
+        </button>
+        <button id="btn-download-demo" class="btn-arcade py-3.5 px-4 rounded-2xl font-semibold text-xs sm:text-sm text-emerald-300 bg-emerald-500/10 border border-emerald-400/30 hover:bg-emerald-500/20">
+          Baixar Demo .her
+        </button>
+      </div>
+
+      <!-- Editor e Configurações -->
+      <div class="w-full grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-1">
+        <button id="btn-open-editor" class="btn-arcade py-3 px-4 rounded-2xl font-bold text-yellow-200 bg-yellow-500/15 border border-yellow-400/35 hover:bg-yellow-500/25 flex items-center justify-center gap-2">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
+          </svg>
+          Abrir Editor de Charts
+        </button>
+        <button id="btn-open-settings" class="btn-arcade py-3 px-4 rounded-2xl font-bold text-cyan-200 bg-cyan-500/15 border border-cyan-400/35 hover:bg-cyan-500/25 flex items-center justify-center gap-2">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+          </svg>
+          Controles / Configs
+        </button>
+      </div>
+
+      <p class="mt-5 text-xs text-slate-400">
+        Arraste e solte um arquivo <span class="text-fuchsia-300 font-medium">.her</span> aqui • Teclas padrão:
+        <span id="menu-keys-hint" class="text-slate-200 font-mono font-bold">A S J K L + ESPAÇO</span>
+      </p>
+    </div>
+  </section>
+
+  <!-- =======================================================================
+       2. TELA DE GAMEPLAY (CANVAS 2D PERSPECTIVA 3D + HUD + TOUCH)
+       ======================================================================= -->
+  <section id="game-view" class="hidden-view fixed inset-0 w-full h-full bg-[#05030a] overflow-hidden">
+    <canvas id="game-canvas" class="block w-full h-full"></canvas>
+
+    <!-- HUD OBRIGATÓRIO: CANTO SUPERIOR ESQUERDO (PONTUADOR + INDICADOR LOGO ABAIXO) -->
+    <div class="pointer-events-none fixed top-3 left-3 sm:top-4 sm:left-4 z-20 flex flex-col items-start gap-1">
+      <div class="bg-black/55 border border-fuchsia-500/35 rounded-2xl px-3.5 py-2 min-w-[145px]">
+        <div class="text-[10px] uppercase tracking-widest text-fuchsia-300/90 font-bold leading-tight">Pontuação</div>
+        <div id="hud-score" class="text-2xl sm:text-3xl font-black tabular-nums leading-tight text-white">0</div>
+        <div class="flex items-center gap-2 mt-0.5 text-xs font-bold">
+          <span id="hud-mult" class="px-1.5 py-0.5 rounded bg-fuchsia-600/80 text-white">1x</span>
+          <span class="text-slate-300">Combo <span id="hud-combo" class="text-yellow-300 tabular-nums">0</span></span>
+        </div>
+      </div>
+
+      <!-- INDICADOR DE ACERTO OBRIGATÓRIO LOGO ABAIXO DO PONTUADOR -->
+      <div id="hud-judgment" class="h-9 px-3 flex items-center text-xl sm:text-2xl font-black tracking-wider uppercase"></div>
+    </div>
+
+    <!-- HUD SUPERIOR DIREITO: PROGRESSO, BARRA ESPECIAL E PAUSA -->
+    <div class="fixed top-3 right-3 sm:top-4 sm:right-4 z-20 flex items-start gap-2">
+      <div class="pointer-events-none hidden sm:flex flex-col items-end bg-black/55 border border-white/15 rounded-2xl px-3 py-2">
+        <div id="hud-song-title" class="text-xs font-bold text-white max-w-[180px] truncate">Música</div>
+        <div id="hud-song-time" class="text-[11px] font-mono text-slate-300">0:00 / 0:00</div>
+        <div class="w-32 h-1.5 bg-white/10 rounded-full overflow-hidden mt-1">
+          <div id="hud-progress-bar" class="h-full bg-gradient-to-r from-fuchsia-500 to-yellow-400 w-0"></div>
+        </div>
+      </div>
+
+      <button id="btn-game-pause" class="btn-arcade bg-black/65 border border-white/20 hover:bg-white/15 text-white rounded-2xl p-2.5 sm:p-3" title="Pausar (ESC / P)">
+        <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M6 5h4v14H6V5zm8 0h4v14h-4V5z"/></svg>
+      </button>
+    </div>
+
+    <!-- BARRA DE MODO ESPECIAL (ESTRELA) -->
+    <div class="pointer-events-none fixed top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center">
+      <div class="flex items-center gap-1.5 bg-black/55 border border-yellow-400/35 rounded-full px-3 py-1">
+        <span class="text-yellow-300 text-xs font-black tracking-wide">★ ESPECIAL</span>
+        <div class="w-24 sm:w-36 h-2.5 bg-white/10 rounded-full overflow-hidden">
+          <div id="hud-special-bar" class="h-full bg-gradient-to-r from-yellow-400 via-amber-300 to-fuchsia-400 w-0 transition-[width] duration-75"></div>
+        </div>
+        <span id="hud-special-pct" class="text-[11px] font-mono text-yellow-200 w-8 text-right">0%</span>
+      </div>
+    </div>
+
+    <!-- MONITOR DE BANDAS DSP & FPS (OPCIONAL) -->
+    <div id="hud-debug" class="hidden-view pointer-events-none fixed left-3 bottom-28 sm:bottom-6 z-20 bg-black/70 border border-emerald-400/30 rounded-xl p-2 text-[10px] font-mono text-slate-200 w-44">
+      <div class="flex justify-between mb-1">
+        <span class="text-emerald-300 font-bold">Rhythmé DSP</span>
+        <span id="dbg-fps" class="text-yellow-300">60 FPS</span>
+      </div>
+      <div class="space-y-1">
+        <div class="flex items-center gap-1"><span class="w-10">KICK</span><div class="flex-1 h-1.5 bg-white/10"><div id="dbg-kick" class="h-full bg-fuchsia-500 w-0"></div></div></div>
+        <div class="flex items-center gap-1"><span class="w-10">SUB</span><div class="flex-1 h-1.5 bg-white/10"><div id="dbg-sub" class="h-full bg-purple-400 w-0"></div></div></div>
+        <div class="flex items-center gap-1"><span class="w-10">BASS</span><div class="flex-1 h-1.5 bg-white/10"><div id="dbg-bass" class="h-full bg-pink-500 w-0"></div></div></div>
+        <div class="flex items-center gap-1"><span class="w-10">SNARE</span><div class="flex-1 h-1.5 bg-white/10"><div id="dbg-snare" class="h-full bg-emerald-400 w-0"></div></div></div>
+        <div class="flex items-center gap-1"><span class="w-10">VOCAL</span><div class="flex-1 h-1.5 bg-white/10"><div id="dbg-vocal" class="h-full bg-yellow-300 w-0"></div></div></div>
+      </div>
+    </div>
+
+    <!-- CAMADA DE POP-UPS DE COMBO (67 XD, 100, 200, 300, 450) -->
+    <div id="combo-popup-layer" class="pointer-events-none fixed inset-0 z-30 overflow-hidden"></div>
+
+    <!-- CONTROLES TOUCH MOBILE (MULTI-TOUCH POINTER EVENTS) -->
+    <div id="touch-controls" class="fixed bottom-2 left-0 right-0 z-20 px-2 sm:px-6 flex flex-col gap-1.5 pointer-events-auto">
+      <div class="flex justify-center">
+        <button id="touch-special-btn" class="touch-lane-btn px-5 py-1.5 rounded-full text-xs font-black tracking-wider uppercase bg-yellow-500/20 border border-yellow-400/50 text-yellow-200">
+          ★ Ativar Especial (<span id="touch-special-key">ESPAÇO</span>)
+        </button>
+      </div>
+      <div class="grid grid-cols-5 gap-1.5 sm:gap-3 max-w-2xl w-full mx-auto h-16 sm:h-14">
+        <button data-lane="0" class="touch-lane-btn rounded-2xl border-2 border-emerald-400/80 bg-emerald-500/20 text-emerald-200 font-black text-base flex items-center justify-center">A</button>
+        <button data-lane="1" class="touch-lane-btn rounded-2xl border-2 border-rose-400/80 bg-rose-500/20 text-rose-200 font-black text-base flex items-center justify-center">S</button>
+        <button data-lane="2" class="touch-lane-btn rounded-2xl border-2 border-yellow-400/80 bg-yellow-500/20 text-yellow-200 font-black text-base flex items-center justify-center">J</button>
+        <button data-lane="3" class="touch-lane-btn rounded-2xl border-2 border-cyan-400/80 bg-cyan-500/20 text-cyan-200 font-black text-base flex items-center justify-center">K</button>
+        <button data-lane="4" class="touch-lane-btn rounded-2xl border-2 border-fuchsia-400/80 bg-fuchsia-500/20 text-fuchsia-200 font-black text-base flex items-center justify-center">L</button>
+      </div>
+    </div>
+
+    <!-- CONTAGEM REGRESSIVA 3, 2, 1 -->
+    <div id="countdown" class="hidden-view pointer-events-none fixed inset-0 z-30 flex items-center justify-center">
+      <span id="countdown-num" class="text-[9rem] leading-none font-black text-yellow-300 drop-shadow-[0_6px_24px_rgba(0,0,0,0.95)]"></span>
+    </div>
+
+    <!-- MENU DE PAUSA -->
+    <div id="pause-modal" class="hidden-view fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4">
+      <div class="neon-card rounded-3xl p-6 w-full max-w-xs text-center flex flex-col gap-3">
+        <h2 class="text-2xl font-black text-white">Pausado</h2>
+        <p id="pause-penalty" class="text-sm font-bold text-rose-300"></p>
+        <button id="btn-pause-resume" class="btn-arcade py-3 rounded-2xl font-bold bg-emerald-500 text-slate-950">Continuar</button>
+        <button id="btn-pause-restart" class="btn-arcade py-3 rounded-2xl font-bold bg-fuchsia-600 text-white">Reiniciar</button>
+        <button id="btn-pause-menu" class="btn-arcade py-3 rounded-2xl font-bold bg-white/10 text-slate-200 border border-white/15">Voltar</button>
+      </div>
+    </div>
+
+    <!-- TELA DE RESULTADOS -->
+    <div id="results-modal" class="hidden-view fixed inset-0 z-40 bg-black/85 flex items-center justify-center p-4">
+      <div class="neon-card rounded-3xl p-6 sm:p-8 w-full max-w-md text-center flex flex-col gap-4">
+        <div id="res-fc-banner" class="hidden-view py-2 px-4 rounded-2xl bg-gradient-to-r from-yellow-400 via-fuchsia-500 to-emerald-400 text-slate-950 font-black text-xl sm:text-2xl tracking-wide shadow-lg">
+          FULL COMBOOOO!!!!
+        </div>
+        <div>
+          <h2 id="res-title" class="text-2xl font-black text-white">Música Concluída</h2>
+          <p id="res-artist" class="text-sm text-slate-300">Artista</p>
+        </div>
+        <div class="text-4xl font-black text-yellow-300 tabular-nums" id="res-score">0</div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+          <div class="bg-emerald-500/15 border border-emerald-400/30 rounded-xl p-2"><div class="text-emerald-300 font-bold">PERFECT</div><div id="res-perfect" class="text-lg font-black">0</div></div>
+          <div class="bg-cyan-500/15 border border-cyan-400/30 rounded-xl p-2"><div class="text-cyan-300 font-bold">GOOD</div><div id="res-good" class="text-lg font-black">0</div></div>
+          <div class="bg-yellow-500/15 border border-yellow-400/30 rounded-xl p-2"><div class="text-yellow-300 font-bold">OK</div><div id="res-ok" class="text-lg font-black">0</div></div>
+          <div class="bg-rose-500/15 border border-rose-400/30 rounded-xl p-2"><div class="text-rose-300 font-bold">MISS</div><div id="res-miss" class="text-lg font-black">0</div></div>
+        </div>
+        <div class="flex justify-around text-xs text-slate-300 bg-white/5 rounded-xl py-2">
+          <span>Combo Máx: <strong id="res-maxcombo" class="text-white">0</strong></span>
+          <span>Precisão: <strong id="res-accuracy" class="text-emerald-300">0%</strong></span>
+        </div>
+        <div id="res-penalty" class="text-xs font-bold text-rose-300"></div>
+        <div id="res-save" class="text-xs text-cyan-300"></div>
+        <div class="flex gap-2">
+          <button id="btn-res-replay" class="btn-arcade flex-1 py-3 rounded-2xl font-bold bg-fuchsia-600 text-white">Jogar Novamente</button>
+          <button id="btn-res-menu" class="btn-arcade flex-1 py-3 rounded-2xl font-bold bg-white/10 text-slate-200 border border-white/15">Menu</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =======================================================================
+       3. MODAL DE CONFIGURAÇÕES / REMAPEAMENTO DE TECLAS
+       ======================================================================= -->
+  <div id="settings-modal" class="hidden-view fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+    <div class="neon-card rounded-3xl p-5 sm:p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto custom-scroll">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-xl font-black text-white">Controles & Configurações</h2>
+        <button id="btn-close-settings" class="text-slate-400 hover:text-white p-1">✕</button>
+      </div>
+
+      <div class="space-y-4">
+        <div>
+          <h3 class="text-xs font-bold uppercase tracking-wider text-fuchsia-300 mb-2">Mapeamento de Teclas (clique para alterar)</h3>
+          <div class="grid grid-cols-3 sm:grid-cols-6 gap-2" id="keybind-grid">
+            <!-- Preenchido via JS -->
+          </div>
+          <button id="btn-reset-keys" class="mt-2 text-xs text-cyan-300 hover:underline">Restaurar padrão (A, S, J, K, L, ESPAÇO)</button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/10">
+          <label class="flex flex-col gap-1 text-xs">
+            <span class="font-bold text-slate-300">Qualidade Gráfica</span>
+            <select id="cfg-quality" class="bg-slate-900 border border-white/20 rounded-xl px-3 py-2 text-white">
+              <option value="low">Baixa (Máx FPS - DPR 1.0)</option>
+              <option value="medium">Média (Equilibrada - DPR 1.5)</option>
+              <option value="high">Alta (Nitidez - DPR até 2.0)</option>
+            </select>
+          </label>
+
+          <label class="flex flex-col gap-1 text-xs">
+            <span class="font-bold text-slate-300">Velocidade das Notas: <span id="cfg-speed-val" class="text-yellow-300">1.6x</span></span>
+            <input id="cfg-speed" type="range" min="1" max="3" step="0.1" value="1.6" class="accent-fuchsia-500 mt-2" />
+          </label>
+
+          <label class="flex flex-col gap-1 text-xs">
+            <span class="font-bold text-slate-300">Offset de Áudio (ms): <span id="cfg-offset-val" class="text-cyan-300">0 ms</span></span>
+            <input id="cfg-offset" type="range" min="-250" max="250" step="5" value="0" class="accent-cyan-400 mt-2" />
+          </label>
+
+          <div class="flex flex-col justify-center gap-2 text-xs">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input id="cfg-motion-blur" type="checkbox" class="accent-fuchsia-500 w-4 h-4" />
+              <span class="text-slate-200 font-semibold">Motion Blur nas notas rápidas</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input id="cfg-debug" type="checkbox" class="accent-emerald-400 w-4 h-4" />
+              <span class="text-slate-200 font-semibold">Mostrar FPS e Monitor DSP</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-5 flex justify-end">
+        <button id="btn-save-settings" class="btn-arcade px-6 py-2.5 rounded-2xl font-bold bg-gradient-to-r from-fuchsia-600 to-cyan-500 text-white">Salvar e Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       4. EDITOR DE CHARTS INTEGRADO (.her)
+       ======================================================================= -->
+  <section id="editor-view" class="hidden-view fixed inset-0 w-full h-full flex flex-col bg-[#080612] text-slate-100">
+    <!-- Barra superior do Editor -->
+    <header class="shrink-0 bg-[#120d22] border-b border-fuchsia-500/25 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <button id="btn-editor-back" class="btn-arcade px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold">← Menu</button>
+        <span class="font-black text-base text-fuchsia-300">Editor Rhythmé</span>
+        <span id="ed-audio-status" class="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-400/30">Sem áudio</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <input type="file" id="ed-audio-input" accept="audio/*" class="hidden" />
+        <button id="btn-ed-import-audio" class="btn-arcade px-2.5 py-1.5 rounded-xl bg-cyan-500/20 border border-cyan-400/35 text-cyan-200 text-xs font-bold">Importar .mp3/Áudio</button>
+
+        <input type="file" id="ed-her-input" accept=".her,.json" class="hidden" />
+        <button id="btn-ed-import-her" class="btn-arcade px-2.5 py-1.5 rounded-xl bg-purple-500/20 border border-purple-400/35 text-purple-200 text-xs font-bold">Abrir .her</button>
+
+        <input type="file" id="ed-cover-input" accept="image/*" class="hidden" />
+        <button id="btn-ed-cover" class="btn-arcade px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/20 text-xs font-bold">Capa do álbum</button>
+        <button id="btn-ed-stems" class="btn-arcade px-2.5 py-1.5 rounded-xl bg-yellow-500/20 border border-yellow-400/40 text-yellow-200 text-xs font-bold">Separar stems (HTDemucs)</button>
+
+        <button id="btn-ed-test" class="btn-arcade px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-black">▶ Testar no Jogo</button>
+        <button id="btn-ed-export" class="btn-arcade px-3 py-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-yellow-500 text-white text-xs font-black">⬇ Exportar .her</button>
+      </div>
+    </header>
+
+    <!-- Metadados da Chart -->
+    <div class="shrink-0 bg-[#0d0a1a] border-b border-white/10 px-3 py-2 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+      <label class="flex flex-col"><span class="text-slate-400">Título</span><input id="ed-title" type="text" value="Minha Chart" class="bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-white" /></label>
+      <label class="flex flex-col"><span class="text-slate-400">Artista</span><input id="ed-artist" type="text" value="Desconhecido" class="bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-white" /></label>
+      <label class="flex flex-col"><span class="text-slate-400">BPM</span><input id="ed-bpm" type="number" min="40" max="320" value="128" class="bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-white" /></label>
+      <label class="flex flex-col"><span class="text-slate-400">Offset no jogo (ms)</span><input id="ed-offset" type="number" value="0" class="bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-white" /></label>
+      <label class="flex flex-col col-span-2 sm:col-span-1"><span class="text-slate-400">Dificuldade</span>
+        <select id="ed-difficulty" class="bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-white">
+          <option>Fácil</option>
+          <option selected>Normal</option>
+          <option>Difícil</option>
+          <option>Insano</option>
+        </select>
+      </label>
+    </div>
+
+    <!-- Visual e letra da música -->
+    <details class="shrink-0 bg-[#0f0b1e] border-b border-white/10 px-3 py-1.5 text-xs">
+      <summary class="cursor-pointer font-bold text-fuchsia-300">🎨 Luzes e letra</summary>
+      <div class="flex flex-wrap items-center gap-2 pt-2">
+        <select id="ed-palette" class="bg-slate-900 border border-white/20 rounded-lg px-2 py-1 text-white"></select>
+        <label class="flex items-center gap-1">Bumbo<input id="ed-color-bass" type="color" class="w-8 h-7 bg-transparent cursor-pointer" /></label>
+        <label class="flex items-center gap-1">Caixa<input id="ed-color-snare" type="color" class="w-8 h-7 bg-transparent cursor-pointer" /></label>
+        <label class="flex items-center gap-1">Voz<input id="ed-color-vocal" type="color" class="w-8 h-7 bg-transparent cursor-pointer" /></label>
+        <label class="flex items-center gap-1">Letra<input id="ed-color-lyric" type="color" class="w-8 h-7 bg-transparent cursor-pointer" /></label>
+        <input type="file" id="ed-lrc-input" accept=".lrc,.txt" class="hidden" />
+        <button id="btn-ed-lrc" class="btn-arcade px-2.5 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 font-bold">Importar letra .lrc</button>
+        <button id="btn-ed-lrc-clear" class="btn-arcade px-2 py-1 rounded-lg bg-white/10">Remover</button>
+        <span id="ed-lrc-status" class="text-slate-400">Sem letra</span>
+      </div>
+    </details>
+
+    <!-- Controles de Transporte & Ferramentas -->
+    <div class="shrink-0 bg-[#110d20] border-b border-white/10 px-3 py-2 flex flex-wrap items-center gap-2 text-xs">
+      <button id="btn-ed-play" class="btn-arcade px-3 py-1.5 rounded-xl bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 font-bold">▶ Play</button>
+      <button id="btn-ed-stop" class="btn-arcade px-2.5 py-1.5 rounded-xl bg-white/10 border border-white/15 font-bold">■ Stop</button>
+      <button id="btn-ed-rec" class="btn-arcade px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-300 font-bold">● REC (Tempo Real)</button>
+
+      <span id="ed-time-display" class="font-mono text-cyan-300 min-w-[128px]">0:00 / 0:00</span>
+
+      <select id="ed-speed" class="bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-white">
+        <option value="0.5">0.5x</option>
+        <option value="0.75">0.75x</option>
+        <option value="1" selected>1x</option>
+      </select>
+
+      <select id="ed-snap" class="bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-white">
+        <option value="0">Snap: Livre</option>
+        <option value="4">Snap: 1/4</option>
+        <option value="8" selected>Snap: 1/8</option>
+        <option value="16">Snap: 1/16</option>
+      </select>
+
+      <label class="flex items-center gap-1 cursor-pointer bg-white/5 px-2 py-1 rounded-lg">
+        <input id="ed-metronome" type="checkbox" class="accent-yellow-400" /><span>Metrônomo</span>
+      </label>
+
+      <label class="flex items-center gap-1 cursor-pointer bg-yellow-500/15 border border-yellow-400/30 px-2 py-1 rounded-lg text-yellow-200">
+        <input id="ed-special-mode" type="checkbox" class="accent-yellow-400" /><span>★ Nota Especial</span>
+      </label>
+
+      <div class="flex items-center gap-1 ml-auto">
+        <button id="btn-ed-undo" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20" title="Desfazer (Ctrl+Z)">↶</button>
+        <button id="btn-ed-redo" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20" title="Refazer (Ctrl+Y)">↷</button>
+        <button id="btn-ed-toggle-star" class="px-2 py-1 rounded-lg bg-yellow-500/20 text-yellow-200 border border-yellow-400/30" title="Alternar estrela na nota selecionada">★</button>
+        <button id="btn-ed-delete" class="px-2 py-1 rounded-lg bg-rose-500/20 text-rose-200 border border-rose-400/30" title="Excluir nota selecionada (Delete)">🗑</button>
+        <button id="btn-ed-clear" class="btn-arcade px-2.5 py-1 rounded-lg bg-rose-700/80 hover:bg-rose-600 text-white font-bold">Limpar toda a chart</button>
+      </div>
+    </div>
+
+    <!-- Alinhamento do metrônomo/grade com o MP3 -->
+    <div class="shrink-0 bg-[#130f24] border-b border-white/10 px-3 py-1.5 flex flex-wrap items-center gap-2 text-xs">
+      <span class="text-yellow-200 font-bold">🎯 1º tempo (ms)</span>
+      <input id="ed-beat-offset" type="number" step="1" value="0" class="w-24 bg-black/50 border border-white/15 rounded-lg px-2 py-1 text-white" />
+      <button id="btn-beat-minus" class="btn-arcade px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 font-bold">−10</button>
+      <button id="btn-beat-plus" class="btn-arcade px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 font-bold">+10</button>
+      <button id="btn-beat-mark" class="btn-arcade px-2.5 py-1 rounded-lg bg-yellow-500/20 border border-yellow-400/40 text-yellow-200 font-bold" title="Tecla M">📍 Marcar posição atual (M)</button>
+      <label class="flex items-center gap-1 cursor-pointer"><input id="ed-beat-move" type="checkbox" class="accent-yellow-400" /><span>Mover as notas junto</span></label>
+    </div>
+
+    <!-- Seeker + Zoom -->
+    <div class="shrink-0 bg-[#0b0816] border-b border-white/10 px-3 py-1.5 flex items-center gap-3 text-xs">
+      <input id="ed-seeker" type="range" min="0" max="1000" value="0" class="flex-1 accent-fuchsia-500" />
+      <label class="flex items-center gap-1.5">
+        <span class="text-slate-400">Zoom</span>
+        <input id="ed-zoom" type="range" min="80" max="380" value="180" class="w-24 accent-cyan-400" />
+      </label>
+      <span id="ed-notes-count" class="text-fuchsia-300 font-bold">0 notas</span>
+    </div>
+
+    <!-- Timeline Canvas -->
+    <div id="ed-canvas-wrap" title="Scroll ou setas ← →: 10 ms (com Shift: 100 ms)" class="flex-1 relative overflow-hidden bg-[#06040d]">
+      <canvas id="ed-canvas" class="block w-full h-full cursor-crosshair"></canvas>
+    </div>
+
+    <!-- Botões de gravação em tempo real (Desktop/Touch) -->
+    <div class="shrink-0 bg-[#100c1e] border-t border-white/10 p-2 grid grid-cols-5 gap-1.5 sm:gap-2">
+      <button data-ed-lane="0" class="touch-lane-btn py-2.5 rounded-xl border border-emerald-400/70 bg-emerald-500/15 text-emerald-200 font-black text-xs sm:text-sm">Pista 1 (<span class="ed-key-lbl">A</span>)</button>
+      <button data-ed-lane="1" class="touch-lane-btn py-2.5 rounded-xl border border-rose-400/70 bg-rose-500/15 text-rose-200 font-black text-xs sm:text-sm">Pista 2 (<span class="ed-key-lbl">S</span>)</button>
+      <button data-ed-lane="2" class="touch-lane-btn py-2.5 rounded-xl border border-yellow-400/70 bg-yellow-500/15 text-yellow-200 font-black text-xs sm:text-sm">Pista 3 (<span class="ed-key-lbl">J</span>)</button>
+      <button data-ed-lane="3" class="touch-lane-btn py-2.5 rounded-xl border border-cyan-400/70 bg-cyan-500/15 text-cyan-200 font-black text-xs sm:text-sm">Pista 4 (<span class="ed-key-lbl">K</span>)</button>
+      <button data-ed-lane="4" class="touch-lane-btn py-2.5 rounded-xl border border-fuchsia-400/70 bg-fuchsia-500/15 text-fuchsia-200 font-black text-xs sm:text-sm">Pista 5 (<span class="ed-key-lbl">L</span>)</button>
+    </div>
+  </section>
+
+  <!-- =======================================================================
+       5. JOGAR ONLINE (BIBLIOTECA DO GOOGLE DRIVE)
+       ======================================================================= -->
+  <section id="online-view" class="hidden-view fixed inset-0 flex flex-col bg-[#080612]">
+    <header class="shrink-0 bg-[#120d22] border-b border-fuchsia-500/25 px-3 py-2 flex flex-wrap items-center gap-2 text-xs">
+      <button id="btn-online-back" class="btn-arcade px-3 py-1.5 rounded-xl bg-white/10 font-bold">← Menu</button>
+      <span class="font-black text-base text-fuchsia-300 mr-auto">Músicas Online</span>
+      <span id="online-user" class="text-cyan-300 font-bold"></span>
+      <button id="btn-ranking" class="btn-arcade px-3 py-1.5 rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 font-bold">🏆 Ranking global</button>
+      <button id="btn-request" class="btn-arcade px-3 py-1.5 rounded-xl bg-yellow-500/20 border border-yellow-400/40 text-yellow-200 font-bold">Pedir músicas</button>
+      <button id="btn-refresh" class="btn-arcade px-3 py-1.5 rounded-xl bg-white/10 font-bold">Atualizar</button>
+      <button id="btn-logout" class="btn-arcade px-3 py-1.5 rounded-xl bg-rose-500/20 text-rose-200 font-bold">Sair</button>
+    </header>
+    <div class="flex-1 overflow-y-auto custom-scroll p-4">
+      <input id="online-search" type="search" placeholder="Buscar por título ou artista" class="w-full bg-black/50 border border-white/20 rounded-xl px-3 py-2.5 text-white text-sm select-text max-w-md block mx-auto mb-4" />
+      <p id="online-status" class="text-center text-sm text-slate-300 mb-4"></p>
+      <div id="song-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 max-w-6xl mx-auto"></div>
+    </div>
+  </section>
+
+  <!-- Login / Cadastro -->
+  <div id="auth-modal" class="hidden-view fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+    <form id="auth-form" class="neon-card rounded-3xl p-6 w-full max-w-xs flex flex-col gap-3 text-center">
+      <h2 class="text-2xl font-black">Entrar no Rhythmé</h2>
+      <input id="auth-user" type="text" autocomplete="username" placeholder="Usuário (3-20: letras, números, _)" class="w-full bg-black/50 border border-white/20 rounded-xl px-3 py-2.5 text-white text-sm select-text" />
+      <input id="auth-pass" type="password" autocomplete="current-password" placeholder="Senha (mínimo 6)" class="w-full bg-black/50 border border-white/20 rounded-xl px-3 py-2.5 text-white text-sm select-text" />
+      <p id="auth-msg" class="text-xs text-rose-300 min-h-[16px]"></p>
+      <button type="submit" class="btn-arcade py-3 rounded-2xl font-bold bg-emerald-500 text-slate-950">Entrar</button>
+      <button type="button" id="btn-signup" class="btn-arcade py-3 rounded-2xl font-bold bg-fuchsia-600">Criar conta</button>
+      <button type="button" id="btn-auth-cancel" class="text-xs text-slate-400">Cancelar</button>
+      <p class="text-[11px] text-slate-400">Não há recuperação de senha: guarde a sua.</p>
+    </form>
+  </div>
+
+  <!-- Ranking global -->
+  <div id="ranking-modal" class="hidden-view fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+    <div class="neon-card rounded-3xl p-5 w-full max-w-md max-h-[90vh] flex flex-col gap-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xl font-black">🏆 Ranking global</h2>
+        <button id="btn-rank-close" class="text-slate-400 p-1" aria-label="Fechar">✕</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-sm">
+        <button id="btn-rank-general" class="btn-arcade py-2 rounded-xl font-bold">Ranking geral</button>
+        <button id="btn-rank-song" class="btn-arcade py-2 rounded-xl font-bold">Por música</button>
+      </div>
+      <select id="rank-song" class="hidden-view w-full bg-slate-900 border border-white/20 rounded-xl px-3 py-2 text-white text-sm"></select>
+      <p id="rank-status" class="text-xs text-center text-slate-300"></p>
+      <div id="rank-list" class="overflow-y-auto custom-scroll space-y-1 text-sm"></div>
+    </div>
+  </div>
+
+  <!-- Pedir músicas -->
+  <div id="request-modal" class="hidden-view fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+    <form id="request-form" class="neon-card rounded-3xl p-6 w-full max-w-sm max-h-[90vh] overflow-y-auto custom-scroll flex flex-col gap-3">
+      <h2 class="text-xl font-black">Pedir uma música</h2>
+      <input id="req-song" required maxlength="120" placeholder="Nome da música" class="w-full bg-black/50 border border-white/20 rounded-xl px-3 py-2.5 text-white text-sm select-text" />
+      <input id="req-artist" required maxlength="120" placeholder="Artista" class="w-full bg-black/50 border border-white/20 rounded-xl px-3 py-2.5 text-white text-sm select-text" />
+      <textarea id="req-note" maxlength="400" placeholder="Observação (opcional): dificuldade, versão, link..." class="w-full bg-black/50 border border-white/20 rounded-xl px-3 py-2.5 text-white text-sm select-text"></textarea>
+      <button type="submit" class="btn-arcade py-3 rounded-2xl font-bold bg-yellow-400 text-slate-950">Enviar pedido</button>
+      <button type="button" id="btn-req-close" class="text-xs text-slate-400">Fechar</button>
+      <div id="req-list" class="text-xs text-slate-300 space-y-1"></div>
+    </form>
+  </div>
+
+  <!-- Carregamento da música -->
+  <div id="load-modal" class="hidden-view fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4">
+    <div class="neon-card rounded-3xl p-6 w-full max-w-xs text-center flex flex-col gap-3">
+      <h2 id="load-title" class="text-xl font-black"></h2>
+      <p id="load-status" class="text-sm text-slate-300"></p>
+      <button id="btn-load-start" class="hidden-view btn-arcade py-4 rounded-2xl font-black text-lg bg-emerald-500 text-slate-950">▶ COMEÇAR</button>
+      <button id="btn-load-cancel" class="text-xs text-slate-400">Cancelar</button>
+    </div>
+  </div>
+
+  <!-- Toast discreto de avisos -->
+  <div id="toast" class="hidden-view fixed bottom-20 left-1/2 -translate-x-1/2 z-[60] bg-slate-900/95 border border-fuchsia-400/50 text-white text-xs sm:text-sm font-semibold px-4 py-2 rounded-full shadow-xl pointer-events-none"></div>
+
+  <script>
+  (() => {
+    "use strict";
+
+    /* =========================================================================
+       >>> CONFIGURE AQUI ANTES DE HOSPEDAR <<<
+       ========================================================================= */
+    const CONFIG = {
+      SUPABASE_URL: "https://tjkgvnvqsgiazfilglmk.supabase.co",        // ex.: https://abcdxyz.supabase.co
+      SUPABASE_ANON_KEY: "sb_publishable_Fj39qDKDwMhbjDmi-wluBw_o4TtjWf2",   // chave "anon" / "publishable" (NUNCA a service_role)
+      GOOGLE_API_KEY: "AIzaSyC0CE0qFSFkUQgwx7h5Mfz3iLVzE4Scegc",      // chave do Google Cloud com a Drive API ativada
+      DRIVE_FOLDER: "https://drive.google.com/drive/folders/1gauv-tQ8dZZPWmYODTipr4kYuzpsMAxp?usp=drive_link",        // link da pasta compartilhada (ou só o ID)
+      AUTH_EMAIL_DOMAIN: "jogadores.rhythme.app" // e-mail interno: usuario@dominio (nada é enviado)
+    };
+
+    /* =========================================================================
+       ESTRUTURA DO FORMATO ÚNICO ".her" (JSON)
+       {
+         format: "rhythme-her",
+         version: 1,
+         title: string,
+         artist: string,
+         bpm: number,
+         offsetMs: number,
+         difficulty: string,
+         lanes: 5,
+         audioMime: string,
+         audioName: string,
+         audioBase64: string, // Áudio embutido em Base64 (sem data: URL prefix)
+         notes: [{ time (ms), lane (0..4), duration (ms), special (boolean) }]
+       }
+       ========================================================================= */
+
+    const LANE_COLORS = [
+      { hex: "#22c55e", light: "#86efac", name: "Verde" },    // 0
+      { hex: "#f43f5e", light: "#fda4af", name: "Rosa" },     // 1
+      { hex: "#facc15", light: "#fef08a", name: "Amarelo" },  // 2
+      { hex: "#06b6d4", light: "#67e8f9", name: "Ciano" },    // 3
+      { hex: "#d946ef", light: "#f5d0fe", name: "Magenta" }   // 4
+    ];
+
+    const DEFAULT_SETTINGS = {
+      keys: ["KeyA", "KeyS", "KeyJ", "KeyK", "KeyL"],
+      specialKey: "Space",
+      quality: "high", // low | medium | high
+      noteSpeed: 1.6,
+      offsetMs: 0,
+      motionBlur: true,
+      showDebug: false
+    };
+
+    const IS_MOBILE = window.matchMedia("(pointer: coarse)").matches;
+    const HIT_WINDOWS = { perfect: 45, good: 95, ok: 145 };
+
+    // Utilidades rápidas
+    const $ = (id) => document.getElementById(id);
+    const clamp = (v, min, max) => (v < min ? min : v > max ? max : v);
+    const formatTime = (sec) => {
+      sec = Math.max(0, sec || 0);
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${m}:${s < 10 ? "0" : ""}${s}`;
+    };
+    const keyLabel = (code) => {
+      if (!code) return "?";
+      if (code === "Space") return "ESPAÇO";
+      if (code.startsWith("Key")) return code.slice(3);
+      if (code.startsWith("Digit")) return code.slice(5);
+      return code.replace("Arrow", "↑");
+    };
+
+    let toastTimer = 0;
+    function showToast(msg, duration = 2400) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden-view");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add("hidden-view"), duration);
+    }
+
+    // =========================================================================
+    // CONFIGURAÇÕES & LOCALSTORAGE
+    // =========================================================================
+    let settings = loadSettings();
+    function loadSettings() {
+      try {
+        const raw = localStorage.getItem("rhythme_settings_v1");
+        if (!raw) return structuredClone(DEFAULT_SETTINGS);
+        const parsed = JSON.parse(raw);
+        return {
+          ...structuredClone(DEFAULT_SETTINGS),
+          ...parsed,
+          keys: Array.isArray(parsed.keys) && parsed.keys.length === 5 ? parsed.keys : [...DEFAULT_SETTINGS.keys]
+        };
+      } catch {
+        return structuredClone(DEFAULT_SETTINGS);
+      }
+    }
+    function saveSettings() {
+      try {
+        localStorage.setItem("rhythme_settings_v1", JSON.stringify(settings));
+      } catch {}
+      applyKeyLabelsToUI();
+    }
+
+    function applyKeyLabelsToUI() {
+      const labels = settings.keys.map(keyLabel);
+      const sp = keyLabel(settings.specialKey);
+      $("menu-keys-hint").textContent = `${labels.join(" ")} + ${sp}`;
+      $("touch-special-key").textContent = sp;
+      document.querySelectorAll("#touch-controls [data-lane]").forEach((btn) => {
+        const lane = Number(btn.dataset.lane);
+        btn.textContent = labels[lane];
+      });
+      document.querySelectorAll(".ed-key-lbl").forEach((el, idx) => {
+        if (labels[idx]) el.textContent = labels[idx];
+      });
+    }
+
+    // =========================================================================
+    // CODIFICAÇÃO / DECODIFICAÇÃO BASE64 EM BLOCOS (SEM STACK OVERFLOW)
+    // =========================================================================
+    function arrayBufferToBase64Chunked(buffer) {
+      const bytes = new Uint8Array(buffer);
+      const chunkSize = 0x8000;
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        const sub = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+        binary += String.fromCharCode.apply(null, sub);
+      }
+      return btoa(binary);
+    }
+
+    function base64ToUint8ArrayChunked(base64) {
+      const clean = base64.includes(",") ? base64.split(",")[1] : base64;
+      const binary = atob(clean);
+      const len = binary.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return bytes;
+    }
+
+    function downloadTextFile(filename, content, mime = "application/octet-stream") {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+
+    // =========================================================================
+    // GERADOR DA DEMO EMBUTIDA (~38s WAV SINTETIZADO + CHART COMPLETA)
+    // =========================================================================
+    function buildDemoChartAndAudio() {
+      const bpm = 128;
+      const beatSec = 60 / bpm;
+      const durationSec = 38;
+      const sampleRate = 22050; // leve e rápido de sintetizar em memória
+      const totalSamples = Math.floor(sampleRate * durationSec);
+      const left = new Float32Array(totalSamples);
+      const right = new Float32Array(totalSamples);
+
+      // Progressão de notas vocais/melodia (Hz)
+      const melody = [
+        440, 523.25, 659.25, 587.33, 523.25, 440, 392, 440,
+        523.25, 659.25, 783.99, 659.25, 587.33, 523.25, 493.88, 440
+      ];
+      const bassNotes = [55, 55, 43.65, 49]; // 43Hz–55Hz (ideal para a banda de graves 40–70Hz)
+
+      for (let i = 0; i < totalSamples; i++) {
+        const t = i / sampleRate;
+        const beatPos = t / beatSec;
+        const beatIdx = Math.floor(beatPos);
+        const beatFrac = beatPos - beatIdx;
+        const barIdx = Math.floor(beatIdx / 4);
+
+        // BUMBO / KICK (todo tempo)
+        let kick = 0;
+        const kickT = beatFrac * beatSec;
+        if (kickT < 0.22) {
+          const env = Math.exp(-kickT * 22);
+          const freq = 52 + 115 * Math.exp(-kickT * 38);
+          kick = Math.sin(2 * Math.PI * freq * kickT) * env * 0.68;
+        }
+
+        // GRAVE / BASS (40Hz–70Hz contínuo pulsando)
+        const bassFreq = bassNotes[barIdx % bassNotes.length];
+        const sidechain = Math.min(1, beatFrac * 2.5);
+        const bass = Math.sin(2 * Math.PI * bassFreq * t) * 0.26 * sidechain;
+
+        // CAIXA / SNARE (tempos 2 e 4 -> índice ímpar)
+        let snare = 0;
+        if (beatIdx % 2 === 1 && kickT < 0.16) {
+          const sEnv = Math.exp(-kickT * 28);
+          const noise = Math.sin(i * 12.9898) * 43758.5453;
+          const white = (noise - Math.floor(noise)) * 2 - 1;
+          const body = Math.sin(2 * Math.PI * 205 * kickT) * 0.4;
+          snare = (white * 0.55 + body) * sEnv * 0.52;
+        }
+
+        // MELODIA "VOCAL" (no centro estéreo para o extrator Mid-Side)
+        let vocal = 0;
+        const stepIdx = Math.floor(t / (beatSec * 0.5));
+        const stepFrac = (t / (beatSec * 0.5)) - stepIdx;
+        if (beatIdx >= 4 && beatIdx < 76) {
+          const f = melody[stepIdx % melody.length];
+          const vEnv = Math.sin(Math.min(1, stepFrac * 1.1) * Math.PI);
+          vocal = (Math.sin(2 * Math.PI * f * t) * 0.22 + Math.sin(2 * Math.PI * f * 2 * t) * 0.06) * vEnv;
+        }
+
+        // Pad estéreo suave (apenas nos lados para contrastar com o vocal no centro)
+        const padL = Math.sin(2 * Math.PI * 220 * t) * 0.06;
+        const padR = -padL;
+
+        left[i] = clamp(kick + bass + snare + vocal + padL, -1, 1);
+        right[i] = clamp(kick + bass + snare + vocal + padR, -1, 1);
+      }
+
+      const wavBuffer = encodeWavStereo(left, right, sampleRate);
+      const audioBase64 = arrayBufferToBase64Chunked(wavBuffer);
+
+      // Geração das notas sincronizadas com o BPM (inclui sustains e especiais)
+      const notes = [];
+      let laneCursor = 0;
+      const totalBeats = Math.floor(durationSec / beatSec) - 2;
+
+      for (let b = 2; b < totalBeats; b++) {
+        const timeMs = Math.round(b * beatSec * 1000);
+        const isSpecial = b % 8 === 0;
+        const isSustain = b % 7 === 0;
+
+        notes.push({
+          time: timeMs,
+          lane: laneCursor % 5,
+          duration: isSustain ? Math.round(beatSec * 1000 * 0.85) : 0,
+          special: isSpecial
+        });
+
+        // Acordes ocasionais na segunda metade
+        if (b >= 24 && b % 6 === 0 && !isSustain) {
+          notes.push({
+            time: timeMs,
+            lane: (laneCursor + 2) % 5,
+            duration: 0,
+            special: false
+          });
+        }
+
+        // Notas de colcheia para ritmo divertido
+        if (b >= 12 && b % 2 === 0 && !isSustain) {
+          notes.push({
+            time: Math.round((b + 0.5) * beatSec * 1000),
+            lane: (laneCursor + 1) % 5,
+            duration: 0,
+            special: false
+          });
+        }
+        laneCursor += (b % 3 === 0) ? 2 : 1;
+      }
+
+      notes.sort((a, b) => a.time - b.time || a.lane - b.lane);
+
+      return {
+        format: "rhythme-her",
+        version: 1,
+        title: "Neon Pulse (Demo)",
+        artist: "Rhythmé Synth Engine",
+        bpm,
+        offsetMs: 0,
+        difficulty: "Normal",
+        lanes: 5,
+        audioMime: "audio/wav",
+        audioName: "neon-pulse-demo.wav",
+        audioBase64,
+        notes
+      };
+    }
+
+    function encodeWavStereo(left, right, sampleRate) {
+      const numSamples = left.length;
+      const buffer = new ArrayBuffer(44 + numSamples * 4);
+      const view = new DataView(buffer);
+
+      const writeStr = (offset, str) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+      };
+
+      writeStr(0, "RIFF");
+      view.setUint32(4, 36 + numSamples * 4, true);
+      writeStr(8, "WAVE");
+      writeStr(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true); // PCM
+      view.setUint16(22, 2, true); // Estéreo
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 4, true);
+      view.setUint16(32, 4, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, "data");
+      view.setUint32(40, numSamples * 4, true);
+
+      let offset = 44;
+      for (let i = 0; i < numSamples; i++) {
+        view.setInt16(offset, Math.round(clamp(left[i], -1, 1) * 32767), true);
+        view.setInt16(offset + 2, Math.round(clamp(right[i], -1, 1) * 32767), true);
+        offset += 4;
+      }
+      return buffer;
+    }
+
+    // =========================================================================
+    // MOTOR DSP INTERNO DE ÁUDIO ("Rhythmé DSP" — ZERO CUSTO, TEMPO REAL)
+    // =========================================================================
+    const dsp = {
+      ctx: null,
+      source: null,
+      audioEl: null,
+      connectedEl: null,
+      analysers: {},
+      buffers: {},
+      // Saídas normalizadas 0..1
+      kickPulse: 0,
+      subEnergy: 0,
+      bassSmooth: 0,
+      snarePulse: 0,
+      vocalSmooth: 0,
+      // Estados internos de transiente
+      prevKick: 0,
+      kickThresh: 0.25,
+      prevSnare: 0,
+      snareThresh: 0.22,
+      initialized: false,
+
+      ensureContext() {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AC();
+        }
+        if (this.ctx.state === "suspended") {
+          this.ctx.resume().catch(() => {});
+        }
+      },
+
+      connectMediaElement(el) {
+        this.ensureContext();
+        if (this.connectedEl === el && this.initialized) return;
+
+        this.audioEl = el;
+        this.connectedEl = el;
+        const ctx = this.ctx;
+        this.source = el.output;
+        this.source.connect(ctx.destination);
+        // Ligação, alarme ou troca de app interrompem o som: pausa o jogo junto
+        ctx.addEventListener("statechange", () => {
+          if (ctx.state !== "running" && gameState === "playing") pauseGame();
+        });
+
+        const mkAnalyser = (fftSize = 256) => {
+          const an = ctx.createAnalyser();
+          an.fftSize = fftSize;
+          an.smoothingTimeConstant = 0.25;
+          return an;
+        };
+
+        // 1) Sub-grave (5–20Hz) + Fundamental do bumbo (40–95Hz)
+        const subFilter = ctx.createBiquadFilter();
+        subFilter.type = "lowpass";
+        subFilter.frequency.value = 25;
+        const subAn = mkAnalyser(512);
+        this.source.connect(subFilter);
+        subFilter.connect(subAn);
+
+        const kickFilter = ctx.createBiquadFilter();
+        kickFilter.type = "bandpass";
+        kickFilter.frequency.value = 65;
+        kickFilter.Q.value = 1.4;
+        const kickAn = mkAnalyser(256);
+        this.source.connect(kickFilter);
+        kickFilter.connect(kickAn);
+
+        // 2) Graves (40–70Hz) suavizados
+        const bassFilter = ctx.createBiquadFilter();
+        bassFilter.type = "bandpass";
+        bassFilter.frequency.value = 55;
+        bassFilter.Q.value = 2.0;
+        const bassAn = mkAnalyser(256);
+        this.source.connect(bassFilter);
+        bassFilter.connect(bassAn);
+
+        // 3) Caixa da bateria (Snare): Corpo (180–250Hz) + Estalo (1800–4500Hz)
+        const snareBodyFilter = ctx.createBiquadFilter();
+        snareBodyFilter.type = "bandpass";
+        snareBodyFilter.frequency.value = 215;
+        snareBodyFilter.Q.value = 2.5;
+        const snareBodyAn = mkAnalyser(256);
+        this.source.connect(snareBodyFilter);
+        snareBodyFilter.connect(snareBodyAn);
+
+        const snareSnapFilter = ctx.createBiquadFilter();
+        snareSnapFilter.type = "bandpass";
+        snareSnapFilter.frequency.value = 3000;
+        snareSnapFilter.Q.value = 1.8;
+        const snareSnapAn = mkAnalyser(256);
+        this.source.connect(snareSnapFilter);
+        snareSnapFilter.connect(snareSnapAn);
+
+        // 4) Vocais: Extração Mid-Side (L+R)*0.5 + bandpass 320–2800Hz
+        const splitter = ctx.createChannelSplitter(2);
+        const midSum = ctx.createGain();
+        midSum.gain.value = 0.5;
+        const vocalFilter = ctx.createBiquadFilter();
+        vocalFilter.type = "bandpass";
+        vocalFilter.frequency.value = 1150;
+        vocalFilter.Q.value = 0.9;
+        const vocalAn = mkAnalyser(256);
+
+        this.source.connect(splitter);
+        splitter.connect(midSum, 0);
+        splitter.connect(midSum, 1);
+        midSum.connect(vocalFilter);
+        vocalFilter.connect(vocalAn);
+
+        this.analysers = { sub: subAn, kick: kickAn, bass: bassAn, snareBody: snareBodyAn, snareSnap: snareSnapAn, vocal: vocalAn };
+        // Buffers pré-alocados (zero GC spikes no loop 60-120Hz)
+        this.buffers = {
+          sub: new Uint8Array(subAn.frequencyBinCount),
+          kick: new Uint8Array(kickAn.frequencyBinCount),
+          bass: new Uint8Array(bassAn.frequencyBinCount),
+          snareBody: new Uint8Array(snareBodyAn.frequencyBinCount),
+          snareSnap: new Uint8Array(snareSnapAn.frequencyBinCount),
+          vocal: new Uint8Array(vocalAn.frequencyBinCount)
+        };
+        this.initialized = true;
+      },
+
+      _avgEnergy(analyser, buf) {
+        analyser.getByteFrequencyData(buf);
+        let sum = 0;
+        const len = buf.length;
+        for (let i = 0; i < len; i++) sum += buf[i];
+        return sum / (len * 255);
+      },
+
+      update(dt) {
+        if (!this.initialized) return;
+
+        // Sub + Kick
+        const sub = this._avgEnergy(this.analysers.sub, this.buffers.sub);
+        const kickRaw = this._avgEnergy(this.analysers.kick, this.buffers.kick);
+        const kickCombined = clamp(kickRaw * 2.3 + sub * 0.5, 0, 1);
+        this.subEnergy = sub;
+
+        const kickDelta = kickCombined - this.prevKick;
+        this.prevKick = kickCombined;
+        if (kickDelta > 0.065 && kickCombined > this.kickThresh) {
+          this.kickPulse = 1.0;
+        }
+        this.kickThresh = this.kickThresh * 0.94 + Math.max(0.14, kickCombined * 0.85) * 0.06;
+        this.kickPulse = Math.max(0, this.kickPulse - dt * 5.2);
+
+        // Graves (40–70Hz) suave
+        const bassRaw = clamp(this._avgEnergy(this.analysers.bass, this.buffers.bass) * 2.4, 0, 1);
+        this.bassSmooth += (bassRaw - this.bassSmooth) * Math.min(1, dt * 8);
+
+        // Caixa da Bateria (duplo detector com gate rígido de transiente)
+        const sBody = this._avgEnergy(this.analysers.snareBody, this.buffers.snareBody);
+        const sSnap = this._avgEnergy(this.analysers.snareSnap, this.buffers.snareSnap);
+        const snareComb = clamp(Math.sqrt(sBody * sSnap) * 4.2, 0, 1);
+        const snareDelta = snareComb - this.prevSnare;
+        this.prevSnare = snareComb;
+        if (snareDelta > 0.085 && snareComb > this.snareThresh) {
+          this.snarePulse = 1.0;
+        }
+        this.snareThresh = this.snareThresh * 0.95 + Math.max(0.16, snareComb * 0.9) * 0.05;
+        this.snarePulse = Math.max(0, this.snarePulse - dt * 6.5);
+
+        // Vocais (Mid-Side + 320–2800Hz)
+        const vocalRaw = clamp(this._avgEnergy(this.analysers.vocal, this.buffers.vocal) * 2.6, 0, 1);
+        this.vocalSmooth += (vocalRaw - this.vocalSmooth) * Math.min(1, dt * 10);
+      }
+    };
+
+    // =========================================================================
+    // SPRITES PRÉ-RENDERIZADOS (OTIMIZAÇÃO SEM ctx.shadowBlur NO LOOP)
+    // =========================================================================
+    const sprites = { notes: [], glowStar: null };
+    function initSprites() {
+      sprites.notes = LANE_COLORS.map((c) => {
+        const cv = document.createElement("canvas");
+        cv.width = 96;
+        cv.height = 96;
+        const g = cv.getContext("2d");
+        const grad = g.createRadialGradient(48, 48, 8, 48, 48, 46);
+        grad.addColorStop(0, "#ffffff");
+        grad.addColorStop(0.28, c.light);
+        grad.addColorStop(0.55, c.hex);
+        grad.addColorStop(1, "rgba(0,0,0,0)");
+        g.fillStyle = grad;
+        g.fillRect(0, 0, 96, 96);
+        return cv;
+      });
+
+      const sv = document.createElement("canvas");
+      sv.width = 96;
+      sv.height = 96;
+      const sg = sv.getContext("2d");
+      const sgrad = sg.createRadialGradient(48, 48, 6, 48, 48, 46);
+      sgrad.addColorStop(0, "#ffffff");
+      sgrad.addColorStop(0.35, "#fef08a");
+      sgrad.addColorStop(0.65, "rgba(250, 204, 21, 0.55)");
+      sgrad.addColorStop(1, "rgba(0,0,0,0)");
+      sg.fillStyle = sgrad;
+      sg.fillRect(0, 0, 96, 96);
+      sprites.glowStar = sv;
+
+      // Nota completa em uma única imagem: 1 desenho por nota em vez de 5
+      const R = 64;
+      const build = (color, glow, star) => {
+        const cv = document.createElement("canvas");
+        cv.width = Math.round(R * 2.7);
+        cv.height = Math.round(R * 2.1);
+        const g = cv.getContext("2d");
+        const x = R * 1.35, y = R * 1.05, rh = R * 0.42;
+        const oval = (fill, ox, oy, rx, ry) => {
+          g.fillStyle = fill;
+          g.beginPath();
+          g.ellipse(ox, oy, rx, ry, 0, 0, Math.PI * 2);
+          g.fill();
+        };
+        oval("rgba(0,0,0,0.5)", x, y + rh * 0.55, R * 1.15, rh);
+        g.drawImage(glow, 0, 0, cv.width, cv.height);
+        oval(color, x, y, R, rh);
+        oval("#ffffff", x, y - rh * 0.14, R * 0.56, rh * 0.48);
+        if (star) {
+          g.fillStyle = "#111827";
+          g.font = `bold ${Math.round(R * 0.85)}px sans-serif`;
+          g.textAlign = "center";
+          g.textBaseline = "middle";
+          g.fillText("★", x, y);
+        }
+        return cv;
+      };
+      sprites.full = LANE_COLORS.map((c, i) => build(c.hex, sprites.notes[i], false));
+      sprites.fullStar = build("#facc15", sprites.glowStar, true);
+    }
+
+    // =========================================================================
+    // POOL FIXO DE PARTÍCULAS (ZERO ALOCAÇÃO POR FRAME)
+    // =========================================================================
+    const MAX_PARTICLES = 120;
+    const particles = new Array(MAX_PARTICLES);
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      particles[i] = { active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 1, size: 3, color: "#fff" };
+    }
+    let particleCursor = 0;
+
+    function spawnParticles(x, y, color, count = 8, speed = 220) {
+      if (settings.quality === "low" || IS_MOBILE) count = Math.ceil(count * 0.4);
+      for (let i = 0; i < count; i++) {
+        const p = particles[particleCursor];
+        particleCursor = (particleCursor + 1) % MAX_PARTICLES;
+        const angle = Math.random() * Math.PI * 2;
+        const spd = (0.35 + Math.random() * 0.85) * speed;
+        p.active = true;
+        p.x = x;
+        p.y = y;
+        p.vx = Math.cos(angle) * spd;
+        p.vy = Math.sin(angle) * spd - 60;
+        p.life = 0.28 + Math.random() * 0.25;
+        p.maxLife = p.life;
+        p.size = 2.5 + Math.random() * 3.5;
+        p.color = color;
+      }
+    }
+
+    // =========================================================================
+    // ESTADO GLOBAL DO GAMEPLAY
+    // =========================================================================
+    const gameCanvas = $("game-canvas");
+    const gctx = gameCanvas.getContext("2d", { alpha: false });
+    // Música da partida com dois motores:
+    //  - iPhone/iPad: player nativo <audio>, sem passar pelo Web Audio (o relógio dele trava em alguns iOS)
+    //  - demais: Web Audio (relógio preciso); se travar, o jogo troca para o player nativo
+    const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const gameAudio = (() => {
+      let useElement = IS_IOS;
+      let blob = null, url = null, ready = null, version = 0, request = 0;
+      let offset = 0, finished = false, playing = false;
+      let buffer = null, node = null, output = null, startedAt = 0;
+      const el = new Audio();
+      el.preload = "auto";
+      const context = () => { dsp.ensureContext(); return dsp.ctx; };
+
+      el.addEventListener("ended", () => {
+        // Só aceita o fim se a música realmente chegou ao final
+        if (!playing || !(el.duration > 0) || el.currentTime < el.duration - 2) return;
+        playing = false;
+        offset = el.duration;
+        finished = true;
+      });
+      // Ligação/alarme pausam o player por fora: pausa o jogo junto
+      el.addEventListener("pause", () => {
+        if (playing && !el.ended && gameState === "playing") pauseGame();
+      });
+
+      function stopNode() {
+        if (!node) return;
+        node.onended = null;
+        try { node.stop(); } catch {}
+        node.disconnect();
+        node = null;
+      }
+      const nodePosition = () => offset + Math.max(0, context().currentTime - startedAt);
+
+      function prepare() {
+        const mine = version;
+        if (!blob) { ready = null; return; }
+        if (useElement) {
+          ready = new Promise((resolve, reject) => {
+            if (el.readyState >= 1) return resolve();
+            el.addEventListener("loadedmetadata", () => resolve(), { once: true });
+            el.addEventListener("error", () => reject(new Error("áudio inválido")), { once: true });
+            setTimeout(resolve, 4000); // o iOS às vezes só carrega no play()
+          });
+        } else {
+          const c = context();
+          ready = blob.arrayBuffer()
+            .then((data) => new Promise((resolve, reject) => {
+              c.decodeAudioData(data, resolve, reject)?.catch(() => {});
+            }))
+            .then((decoded) => { if (mine === version) buffer = decoded; });
+        }
+        ready.catch(() => {});
+      }
+
+      return {
+        playbackRate: 1,
+        seeking: false,
+        get usesElement() { return useElement; },
+        get output() { return output || (output = context().createGain()); },
+        get ready() { return ready || Promise.reject(new Error("sem áudio")); },
+        get readyState() { return useElement ? el.readyState : (buffer ? 4 : 0); },
+        get duration() { return (useElement ? el.duration : buffer?.duration) || 0; },
+        get paused() { return !playing; },
+        get ended() { return finished; },
+        get currentTime() {
+          if (!playing) return offset;
+          if (useElement) return el.currentTime;
+          const c = context();
+          const latency = Math.min(c.outputLatency || c.baseLatency || 0, 0.25);
+          return Math.max(0, Math.min(nodePosition() - latency, buffer.duration));
+        },
+        set currentTime(value) {
+          request++;
+          stopNode();
+          playing = false;
+          el.pause();
+          offset = Math.max(0, value);
+          finished = false;
+          if (url) el.currentTime = offset;
+        },
+        load(newBlob) {
+          this.currentTime = 0;
+          version++;
+          blob = newBlob;
+          buffer = null;
+          if (url) URL.revokeObjectURL(url);
+          url = blob ? URL.createObjectURL(blob) : null;
+          if (url) el.src = url;
+          else el.removeAttribute("src");
+          prepare();
+        },
+        // Troca de motor quando o Web Audio trava
+        fallback() {
+          if (useElement) return;
+          const at = this.currentTime;
+          this.pause();
+          useElement = true;
+          this.currentTime = at;
+          prepare();
+        },
+        // Chamar dentro de um toque/clique: é o que o celular exige para liberar o som
+        unlock() {
+          if (useElement) {
+            const mine = request + 1; // o currentTime = 0 que vem a seguir conta como um pedido
+            el.muted = true;
+            el.play().then(() => {
+              if (playing || request > mine) return;
+              el.pause();
+              el.currentTime = offset;
+            }).catch(() => {});
+            return;
+          }
+          const c = context();
+          c.resume?.().catch(() => {});
+          const silent = c.createBufferSource();
+          silent.buffer = c.createBuffer(1, 1, c.sampleRate);
+          silent.connect(c.destination);
+          silent.start(0);
+        },
+        async play() {
+          const mine = ++request;
+          if (useElement) {
+            await this.ready;
+            if (mine !== request) return;
+            el.muted = false;
+            if (Math.abs(el.currentTime - offset) > 0.05) el.currentTime = offset;
+            finished = false;
+            await el.play();
+            if (mine !== request) return;
+            playing = true;
+            return;
+          }
+          const c = context();
+          const resumed = c.resume?.().catch(() => {});
+          await this.ready;
+          await Promise.race([resumed, new Promise((r) => setTimeout(r, 600))]);
+          if (mine !== request || node) return;
+          if (c.state !== "running") throw new Error("áudio bloqueado");
+          finished = false;
+          node = c.createBufferSource();
+          node.buffer = buffer;
+          node.connect(this.output);
+          node.onended = () => {
+            offset = buffer.duration;
+            node = null;
+            playing = false;
+            finished = true;
+          };
+          startedAt = c.currentTime + 0.05;
+          node.start(startedAt, Math.min(offset, buffer.duration));
+          playing = true;
+        },
+        pause() {
+          request++;
+          if (playing) offset = useElement ? el.currentTime : Math.min(nodePosition(), buffer.duration);
+          playing = false;
+          el.pause();
+          stopNode();
+        }
+      };
+    })();
+    // iPhone: toca mesmo com a chave de silencioso ligada
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
+
+    let activeChart = null;
+    let gameState = "menu"; // menu | playing | paused | results | editor
+    let rafId = 0;
+    let lastFrameTime = 0;
+    let fpsFrames = 0;
+    let fpsTimer = 0;
+
+    // Estado da partida
+    let notesRuntime = [];
+    let score = 0;
+    let combo = 0;
+    let maxCombo = 0;
+    let mult = 1;
+    let specialEnergy = 0; // 0..100
+    let specialActive = false;
+    let stats = { perfect: 0, good: 0, ok: 0, miss: 0 };
+    let lanesHeld = [false, false, false, false, false];
+    let laneFlash = [0, 0, 0, 0, 0];
+    let shakeStrength = 0;
+    let shakeX = 0;
+    let shakeY = 0;
+    let hitSparkTimer = 0;
+    let firedPopups = new Set();
+    let dspDt = 0;
+    let hudTimeAt = 0;
+
+    // Penalidade por pausa (ajuste os valores aqui)
+    const PAUSE_PENALTY = 100000;       // 1ª, 2ª e 3ª pausa
+    const PAUSE_PENALTY_HEAVY = 300000; // da 4ª pausa em diante
+    const FREE_HEAVY_LIMIT = 3;
+    let pauseCount = 0;
+    let penalty = 0;
+    let countdownToken = 0;
+    const finalScore = () => Math.max(0, score - penalty);
+    const penaltyFor = (n) => (n > FREE_HEAVY_LIMIT ? PAUSE_PENALTY_HEAVY : PAUSE_PENALTY);
+    const POPUP_MILESTONES = [67, 100, 200, 300, 450];
+
+    function resizeGameCanvas() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const rawDpr = window.devicePixelRatio || 1;
+      const cap = settings.quality === "low" ? 1 : settings.quality === "medium" ? (IS_MOBILE ? 1.25 : 1.5) : (IS_MOBILE ? 1.5 : 2);
+      const dpr = Math.min(rawDpr, cap);
+      gameCanvas.width = Math.floor(w * dpr);
+      gameCanvas.height = Math.floor(h * dpr);
+      gameCanvas.style.width = `${w}px`;
+      gameCanvas.style.height = `${h}px`;
+      gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      metrics = computeTrackMetrics();
+      sceneFrame = 0;
+      buildShade(metrics);
+      // botões de toque exatamente embaixo das pistas
+      const grid = document.querySelector("#touch-controls .grid");
+      grid.style.width = `${metrics.bottomW}px`;
+      grid.style.maxWidth = "100%";
+      $("touch-special-btn").style.bottom = IS_MOBILE ? `${Math.round(metrics.h - metrics.hitY + 128)}px` : "";
+      $("touch-controls").style.paddingLeft = $("touch-controls").style.paddingRight = "0";
+    }
+
+    function setActiveChart(chartObj) {
+      activeChart = chartObj;
+      gameAudio.load(chartObj.audioBase64
+        ? new Blob([base64ToUint8ArrayChunked(chartObj.audioBase64)], { type: chartObj.audioMime || "audio/mpeg" })
+        : null);
+    }
+
+    function startGameplay(chartObj) {
+      if (chartObj) setActiveChart(chartObj);
+      if (!activeChart) return showToast("Nenhuma chart carregada.");
+
+      $("menu-view").classList.add("hidden-view");
+      $("editor-view").classList.add("hidden-view");
+      $("game-view").classList.remove("hidden-view");
+      $("pause-modal").classList.add("hidden-view");
+      $("results-modal").classList.add("hidden-view");
+      $("hud-debug").classList.toggle("hidden-view", !settings.showDebug);
+      $("hud-song-title").textContent = `${activeChart.title || "Sem título"}`;
+
+      // Reset de partida
+      notesRuntime = (activeChart.notes || []).map((n) => ({
+        time: Number(n.time) || 0,
+        lane: clamp(Number(n.lane) || 0, 0, 4),
+        duration: Math.max(0, Number(n.duration) || 0),
+        special: Boolean(n.special),
+        hit: false,
+        missed: false,
+        holding: false,
+        holdDone: false
+      })).sort((a, b) => a.time - b.time || a.lane - b.lane);
+
+      resetStems(activeChart.stems);
+      activePalette = readPalette(activeChart.palette);
+      sceneFrame = 0;
+      pauseCount = 0;
+      penalty = 0;
+      score = 0;
+      combo = 0;
+      maxCombo = 0;
+      mult = 1;
+      specialEnergy = 0;
+      specialActive = false;
+      stats = { perfect: 0, good: 0, ok: 0, miss: 0 };
+      lanesHeld.fill(false);
+      laneFlash.fill(0);
+      shakeStrength = 0;
+      firedPopups.clear();
+      $("hud-judgment").textContent = "";
+      $("combo-popup-layer").innerHTML = "";
+      updateHUD();
+
+      resizeGameCanvas();
+      if (!gameAudio.usesElement) dsp.connectMediaElement(gameAudio);
+      gameAudio.unlock();
+      gameAudio.currentTime = 0;
+      startCountdown();
+    }
+
+    // 3, 2, 1... só começa depois que a música está pronta (no início e ao despausar)
+    async function startCountdown() {
+      const token = ++countdownToken;
+      gameState = "countdown";
+      cancelAnimationFrame(rafId);
+      clock = null;
+      $("countdown").classList.remove("hidden-view");
+      $("countdown-num").textContent = "…";
+      renderGameScene(getSongTimeMs(), 0);
+      try {
+        await gameAudio.ready;
+      } catch {
+        if (token !== countdownToken) return;
+        showToast("Não consegui abrir o áudio desta música.", 4000);
+        return returnToMenu();
+      }
+      let n = 3;
+      const tick = () => {
+        if (token !== countdownToken || gameState !== "countdown") return;
+        if (n === 0) return beginPlaying();
+        $("countdown-num").textContent = n--;
+        setTimeout(tick, 1000);
+      };
+      tick();
+    }
+
+    function cancelCountdown() {
+      countdownToken++;
+      $("countdown").classList.add("hidden-view");
+    }
+
+    function beginPlaying() {
+      $("countdown").classList.add("hidden-view");
+      clock = null;
+      watchTime = -1;
+      gameState = "playing";
+      gameAudio.play().catch(() => {
+        // Se o navegador bloquear, pausa sem cobrar penalidade
+        gameState = "paused";
+        $("pause-penalty").textContent = "Toque em Continuar para liberar o áudio.";
+        $("pause-modal").classList.remove("hidden-view");
+      });
+      lastFrameTime = performance.now();
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(gameLoop);
+    }
+
+    let watchTime = -1, watchAt = 0;
+    // O áudio parou de andar: pausa sem cobrar pontos (e, se era Web Audio, troca de motor)
+    function audioStalled() {
+      gameState = "paused";
+      gameAudio.pause();
+      gameAudio.fallback();
+      $("pause-penalty").textContent = "O áudio travou. Toque em Continuar (sem perder pontos).";
+      $("pause-modal").classList.remove("hidden-view");
+    }
+
+    function pauseGame() {
+      if (gameState !== "playing") return;
+      gameState = "paused";
+      gameAudio.pause();
+      pauseCount++;
+      const cost = penaltyFor(pauseCount);
+      penalty += cost;
+      $("pause-penalty").textContent =
+        `Pausa ${pauseCount}: -${cost.toLocaleString("pt-BR")} pontos. Próxima: -${penaltyFor(pauseCount + 1).toLocaleString("pt-BR")}.`;
+      updateHUD();
+      $("pause-modal").classList.remove("hidden-view");
+    }
+
+    function resumeGame() {
+      if (gameState !== "paused") return;
+      $("pause-modal").classList.add("hidden-view");
+      gameAudio.unlock();
+      startCountdown();
+    }
+
+    function returnToMenu() {
+      cancelCountdown();
+      gameAudio.pause();
+      gameState = "menu";
+      cancelAnimationFrame(rafId);
+      $("game-view").classList.add("hidden-view");
+      $("editor-view").classList.add("hidden-view");
+      $("online-view").classList.add("hidden-view");
+      $("pause-modal").classList.add("hidden-view");
+      $("results-modal").classList.add("hidden-view");
+      $("menu-view").classList.remove("hidden-view");
+    }
+
+    function finishGame() {
+      gameState = "results";
+      gameAudio.pause();
+      const total = stats.perfect + stats.good + stats.ok + stats.miss;
+      const weighted = stats.perfect * 1 + stats.good * 0.75 + stats.ok * 0.45;
+      const acc = total > 0 ? Math.round((weighted / total) * 1000) / 10 : 0;
+
+      $("res-title").textContent = activeChart.title || "Música Concluída";
+      $("res-artist").textContent = activeChart.artist || "";
+      $("res-score").textContent = finalScore().toLocaleString("pt-BR");
+      $("res-penalty").textContent = pauseCount
+        ? `${pauseCount} pausa(s): -${penalty.toLocaleString("pt-BR")} pontos`
+        : "";
+      $("res-perfect").textContent = stats.perfect;
+      $("res-good").textContent = stats.good;
+      $("res-ok").textContent = stats.ok;
+      $("res-miss").textContent = stats.miss;
+      $("res-maxcombo").textContent = maxCombo;
+      $("res-accuracy").textContent = `${acc}%`;
+
+      const isFC = stats.miss === 0 && notesRuntime.length > 0 && total >= notesRuntime.length;
+      $("res-fc-banner").classList.toggle("hidden-view", !isFC);
+      saveOnlineScore(acc, isFC);
+      $("results-modal").classList.remove("hidden-view");
+    }
+
+    // No celular audio.currentTime avança "aos saltos"; interpolamos com o relógio da tela
+    let clock = null;
+    function audioClock(now = performance.now()) {
+      const real = gameAudio.currentTime;
+      if (gameAudio.paused || gameAudio.seeking || gameAudio.readyState < 3) { clock = null; return real; }
+      if (!clock) clock = { audio: real, perf: now, seen: real, seenAt: now };
+      if (real !== clock.seen) { clock.seen = real; clock.seenAt = now; }
+      else if (now - clock.seenAt > 150) { clock = null; return real; }
+      let estimate = clock.audio + ((now - clock.perf) / 1000) * gameAudio.playbackRate;
+      const error = real - estimate;
+      if (Math.abs(error) > 0.08) { clock = { audio: real, perf: now, seen: real, seenAt: now }; return real; }
+      clock.audio += error * 0.04; // correção suave, sem tranco
+      return estimate + error * 0.04;
+    }
+
+    function getSongTimeMs() {
+      const chartOffset = activeChart ? (Number(activeChart.offsetMs) || 0) : 0;
+      return audioClock() * 1000 - settings.offsetMs - chartOffset;
+    }
+
+    // Só mexe na página quando o valor muda (cada escrita custa um redesenho no celular)
+    function setText(id, value) {
+      const node = $(id);
+      const text = String(value);
+      if (node.textContent !== text) node.textContent = text;
+    }
+    function setSpecialBar(pct) {
+      const node = $("hud-special-bar");
+      if (node.style.width !== `${pct}%`) node.style.width = `${pct}%`;
+      setText("hud-special-pct", `${pct}%`);
+    }
+
+    function updateHUD() {
+      setText("hud-score", finalScore().toLocaleString("pt-BR"));
+      setText("hud-combo", combo);
+      setText("hud-mult", `${specialActive ? mult * 2 : mult}x`);
+      const multClass = specialActive
+        ? "px-1.5 py-0.5 rounded bg-yellow-400 text-slate-950 font-black"
+        : "px-1.5 py-0.5 rounded bg-fuchsia-600/80 text-white";
+      if ($("hud-mult").className !== multClass) $("hud-mult").className = multClass;
+      setSpecialBar(Math.round(specialEnergy));
+    }
+
+    function showJudgment(type) {
+      const el = $("hud-judgment");
+      const colors = { PERFECT: "#4ade80", GOOD: "#38bdf8", OK: "#facc15", MISS: "#fb7185" };
+      el.textContent = type;
+      el.style.color = colors[type] || "#fff";
+      // Web Animations: não força recálculo de layout como antes
+      el.animate?.(
+        [{ transform: "scale(1.45)" }, { transform: "scale(1)", offset: 0.35 }, { transform: "scale(0.95)", opacity: 0.75 }],
+        { duration: 240, fill: "forwards" }
+      );
+    }
+
+    function checkComboPopups(c) {
+      if (!POPUP_MILESTONES.includes(c) || firedPopups.has(c)) return;
+      firedPopups.add(c);
+
+      const layer = $("combo-popup-layer");
+      const pop = document.createElement("div");
+      pop.className = "animate-combo-popup fixed left-1/2 top-1/2 text-center pointer-events-none select-none";
+
+      if (c === 67) {
+        pop.innerHTML = `
+          <div class="text-5xl sm:text-7xl font-black text-yellow-300 drop-shadow-[0_4px_16px_rgba(250,204,21,0.75)]">combo 67!!!!</div>
+          <div class="text-7xl sm:text-9xl font-black text-fuchsia-400 leading-none mt-1">XD</div>
+        `;
+      } else if (c === 100) {
+        pop.innerHTML = `<div class="text-4xl sm:text-6xl font-black text-emerald-300">combo 100!</div>`;
+      } else if (c === 200) {
+        pop.innerHTML = `<div class="text-4xl sm:text-6xl font-black text-cyan-300">combo 200!</div>`;
+      } else if (c === 300) {
+        pop.innerHTML = `<div class="text-5xl sm:text-6xl font-black text-fuchsia-300">combo 300</div>`;
+      } else if (c === 450) {
+        pop.innerHTML = `<div class="text-5xl sm:text-7xl font-black text-yellow-300">combo 450</div>`;
+      }
+
+      layer.appendChild(pop);
+      setTimeout(() => pop.remove(), 1200);
+    }
+
+    // Vibração: funciona no Chrome/Android; o Safari do iPhone não oferece essa função
+    function buzz(pattern) {
+      try { navigator.vibrate?.(pattern); } catch {}
+    }
+
+    function registerHit(note, absDiff) {
+      note.hit = true;
+      let type = "OK";
+      let basePts = 100;
+      if (absDiff <= HIT_WINDOWS.perfect) {
+        type = "PERFECT";
+        basePts = 300;
+        stats.perfect++;
+      } else if (absDiff <= HIT_WINDOWS.good) {
+        type = "GOOD";
+        basePts = 200;
+        stats.good++;
+      } else {
+        stats.ok++;
+      }
+
+      combo++;
+      if (combo > maxCombo) maxCombo = combo;
+      mult = Math.min(4, 1 + Math.floor(combo / 10));
+      const effMult = specialActive ? mult * 2 : mult;
+      score += basePts * effMult;
+      laneFlash[note.lane] = 1.0;
+
+      if (note.special) {
+        buzz(35); // choque curto na nota estrela
+        specialEnergy = clamp(specialEnergy + 22, 0, 100);
+        shakeStrength = Math.max(shakeStrength, 16); // tremor forte em nota especial
+      }
+      // Notas normais NÃO carregam a barra: somente notas estrela.
+
+      if (note.duration > 0) {
+        note.holding = true;
+      }
+
+      const pt = getReceptorScreenPos(note.lane);
+      spawnParticles(pt.x, pt.y, note.special ? "#facc15" : LANE_COLORS[note.lane].hex, note.special ? 18 : 10, note.special ? 310 : 210);
+      showJudgment(type);
+      checkComboPopups(combo);
+      updateHUD();
+    }
+
+    function registerMiss(note) {
+      note.missed = true;
+      stats.miss++;
+      combo = 0;
+      mult = 1;
+      showJudgment("MISS");
+      updateHUD();
+    }
+
+    function activateSpecialMode() {
+      if (specialActive || specialEnergy < 50) return;
+      specialActive = true;
+      buzz([35, 60, 35, 60, 35]); // três choques rápidos
+      shakeStrength = 22; // tremor forte ao ativar o modo especial
+      showToast("★ MODO ESPECIAL ATIVADO! (2x Pontos)");
+      updateHUD();
+    }
+
+    function handleLanePress(lane, stamp) {
+      if (gameState !== "playing") return;
+      lanesHeld[lane] = true;
+      laneFlash[lane] = 0.65;
+      // Julga pelo instante do toque, mesmo que o celular demore a processar
+      const delay = stamp ? clamp(performance.now() - stamp, 0, 120) : 0;
+      const nowMs = getSongTimeMs() - delay;
+
+      // Busca nota mais próxima na janela de acerto
+      let best = null;
+      let bestDiff = Infinity;
+      for (let i = 0; i < notesRuntime.length; i++) {
+        const n = notesRuntime[i];
+        if (n.hit || n.missed || n.lane !== lane) continue;
+        const diff = Math.abs(n.time - nowMs);
+        if (diff <= HIT_WINDOWS.ok && diff < bestDiff) {
+          bestDiff = diff;
+          best = n;
+        }
+        if (n.time - nowMs > HIT_WINDOWS.ok) break;
+      }
+      if (best) registerHit(best, bestDiff);
+    }
+
+    function handleLaneRelease(lane) {
+      lanesHeld[lane] = false;
+      for (let i = 0; i < notesRuntime.length; i++) {
+        const n = notesRuntime[i];
+        if (n.holding && n.lane === lane) {
+          n.holding = false;
+          n.holdDone = true;
+        }
+      }
+    }
+
+    // Geometria em perspectiva 3D simulada
+    let metrics = null;
+    const getTrackMetrics = () => metrics || (metrics = computeTrackMetrics());
+    function computeTrackMetrics() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const isMobile = w < 640;
+      const topY = h * 0.14;
+      const hitY = h - (isMobile ? 128 : 114);
+      const bottomW = Math.min(w * (isMobile ? 0.96 : 0.64), 680);
+      const topW = bottomW * 0.28;
+      const cx = w * 0.5;
+      return { w, h, topY, hitY, bottomW, topW, cx };
+    }
+
+    function getReceptorScreenPos(lane) {
+      const m = getTrackMetrics();
+      const frac = (lane + 0.5) / 5;
+      const x = (m.cx - m.bottomW * 0.5) + m.bottomW * frac;
+      return { x, y: m.hitY };
+    }
+
+    function projectLanePoint(laneFrac, depth) {
+      // depth: 0 (horizonte) .. 1 (linha de acerto) .. >1 (passou)
+      const m = getTrackMetrics();
+      const p = Math.pow(Math.max(0, depth), 1.48); // perspectiva
+      const y = m.topY + (m.hitY - m.topY) * p;
+      const trackW = m.topW + (m.bottomW - m.topW) * p;
+      const x = (m.cx - trackW * 0.5) + trackW * laneFrac;
+      return { x, y, trackW, scale: 0.28 + 0.72 * p };
+    }
+
+    // =========================================================================
+    // LOOP DE RENDERIZAÇÃO PRINCIPAL (60Hz–120Hz)
+    // =========================================================================
+    function gameLoop(now) {
+      if (gameState !== "playing") return;
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
+      lastFrameTime = now;
+
+      // FPS Counter
+      fpsFrames++;
+      fpsTimer += dt;
+      if (fpsTimer >= 0.4) {
+        if (settings.showDebug) $("dbg-fps").textContent = `${Math.round(fpsFrames / fpsTimer)} FPS`;
+        fpsFrames = 0;
+        fpsTimer = 0;
+      }
+
+      // Atualiza DSP de áudio
+      // No celular a análise de áudio roda a 30 Hz (ou nem roda, se há stems prontos)
+      dspDt += dt;
+      if (!IS_MOBILE || (dspDt >= 0.03 && !stemRT)) {
+        dsp.update(dspDt);
+        dspDt = 0;
+      }
+      if (IS_MOBILE && stemRT) dsp.bassSmooth = dsp.kickPulse * 0.8;
+      if (gameAudio.usesElement && !stemRT) {
+        // Sem análise do áudio (iPhone): as luzes pulsam no BPM da chart
+        const beat = 60 / (Number(activeChart?.bpm) || 120);
+        const since = (((audioClock() - (Number(activeChart?.beatOffsetMs) || 0) / 1000) % beat) + beat) % beat;
+        dsp.kickPulse = Math.max(0, 1 - since * 6);
+        dsp.bassSmooth = dsp.kickPulse * 0.6;
+      }
+      applyStems(audioClock(), dt); // substitui kick/snare/vocal se a chart foi analisada
+      if (settings.showDebug) {
+        $("dbg-kick").style.width = `${Math.round(dsp.kickPulse * 100)}%`;
+        $("dbg-sub").style.width = `${Math.round(clamp(dsp.subEnergy * 250, 0, 100))}%`;
+        $("dbg-bass").style.width = `${Math.round(dsp.bassSmooth * 100)}%`;
+        $("dbg-snare").style.width = `${Math.round(dsp.snarePulse * 100)}%`;
+        $("dbg-vocal").style.width = `${Math.round(dsp.vocalSmooth * 100)}%`;
+      }
+
+      // Drenagem do modo especial
+      if (specialActive) {
+        specialEnergy = Math.max(0, specialEnergy - dt * 11.5);
+        if (specialEnergy <= 0) {
+          specialActive = false;
+          updateHUD();
+        } else {
+          setSpecialBar(Math.round(specialEnergy));
+        }
+      }
+
+      const songMs = getSongTimeMs();
+      const dur = gameAudio.duration || 1;
+      if (now - hudTimeAt > 250) {
+        hudTimeAt = now;
+        setText("hud-song-time", `${formatTime(gameAudio.currentTime)} / ${formatTime(dur)}`);
+        $("hud-progress-bar").style.width = `${clamp((gameAudio.currentTime / dur) * 100, 0, 100)}%`;
+      }
+
+      // Verifica MISS & pontuação contínua de notas corridas (sustains)
+      hitSparkTimer += dt;
+      const emitSustainSpark = hitSparkTimer >= 0.05;
+      if (emitSustainSpark) hitSparkTimer = 0;
+
+      for (let i = 0; i < notesRuntime.length; i++) {
+        const n = notesRuntime[i];
+        if (!n.hit && !n.missed && songMs - n.time > HIT_WINDOWS.ok) {
+          registerMiss(n);
+        }
+        if (n.holding && !n.holdDone) {
+          if (songMs >= n.time + n.duration) {
+            n.holding = false;
+            n.holdDone = true;
+          } else if (emitSustainSpark) {
+            const effMult = specialActive ? mult * 2 : mult;
+            score += 20 * effMult;
+            const rp = getReceptorScreenPos(n.lane);
+            spawnParticles(rp.x, rp.y, n.special ? "#facc15" : LANE_COLORS[n.lane].light, 3, 150);
+            updateHUD();
+          }
+        }
+      }
+
+      // Tremor de tela: leve no BUMBO + forte em especiais
+      const kickShake = dsp.kickPulse * (settings.quality === "low" ? 2.5 : 4.5);
+      shakeStrength = Math.max(0, shakeStrength - dt * 36);
+      const totalShake = shakeStrength + kickShake;
+      if (totalShake > 0.2) {
+        shakeX = (Math.random() * 2 - 1) * totalShake;
+        shakeY = (Math.random() * 2 - 1) * totalShake;
+      } else {
+        shakeX = 0;
+        shakeY = 0;
+      }
+
+      renderGameScene(songMs, dt);
+
+      if (gameAudio.ended) {
+        finishGame();
+        return;
+      }
+      const heard = gameAudio.currentTime;
+      if (heard !== watchTime) { watchTime = heard; watchAt = now; }
+      else if (now - watchAt > 1500) return audioStalled();
+
+      rafId = requestAnimationFrame(gameLoop);
+    }
+
+    function renderGameScene(songMs, dt) {
+      const m = getTrackMetrics();
+      const ctx = gctx;
+      ctx.save();
+      ctx.fillStyle = "#06040d";
+      ctx.fillRect(0, 0, m.w, m.h);
+
+      // Aplica screen shake
+      ctx.translate(shakeX, shakeY);
+
+      // Cenário (clarão, luzes e sombras) em baixa resolução; a letra vai por cima
+      const palette = activePalette;
+      ctx.drawImage(updateScene(m, songMs, palette), -24, -24, m.w + 48, m.h + 48);
+      drawLyrics(ctx, m, palette);
+
+      // 4) CORPO DA PISTA EM PERSPECTIVA 3D
+      ctx.fillStyle = specialActive ? "rgba(42, 28, 12, 0.95)" : "rgba(12, 8, 24, 0.94)";
+      ctx.beginPath();
+      ctx.moveTo(m.cx - m.topW * 0.5, m.topY);
+      ctx.lineTo(m.cx + m.topW * 0.5, m.topY);
+      ctx.lineTo(m.cx + m.bottomW * 0.5, m.h);
+      ctx.lineTo(m.cx - m.bottomW * 0.5, m.h);
+      ctx.closePath();
+      ctx.fill();
+
+      // Bordas laterais neon da pista
+      ctx.strokeStyle = specialActive ? "#facc15" : rgba(palette.bass, 0.65 + dsp.kickPulse * 0.35);
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(m.cx - m.topW * 0.5, m.topY);
+      ctx.lineTo(m.cx - m.bottomW * 0.5, m.h);
+      ctx.moveTo(m.cx + m.topW * 0.5, m.topY);
+      ctx.lineTo(m.cx + m.bottomW * 0.5, m.h);
+      ctx.stroke();
+
+      // Divisórias das 5 pistas
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let l = 1; l < 5; l++) {
+        const f = l / 5;
+        ctx.moveTo(m.cx - m.topW * 0.5 + m.topW * f, m.topY);
+        ctx.lineTo(m.cx - m.bottomW * 0.5 + m.bottomW * f, m.h);
+      }
+      ctx.stroke();
+
+      // Linhas de compasso/batida conforme BPM
+      const bpm = Number(activeChart.bpm) || 120;
+      const beatMs = 60000 / bpm;
+      const approachMs = 1750 / settings.noteSpeed;
+      const beatStart = Number(activeChart.beatOffsetMs) || 0;
+      const firstBeat = Math.max(0, Math.floor((songMs - beatStart) / beatMs));
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
+      ctx.lineWidth = 1.5;
+      for (let b = firstBeat; b < firstBeat + 12; b++) {
+        const bTime = beatStart + b * beatMs;
+        const depth = 1 - (bTime - songMs) / approachMs;
+        if (depth < 0 || depth > 1.08) continue;
+        const pL = projectLanePoint(0, depth);
+        const pR = projectLanePoint(1, depth);
+        ctx.beginPath();
+        ctx.moveTo(pL.x, pL.y);
+        ctx.lineTo(pR.x, pR.y);
+        ctx.stroke();
+      }
+
+      // 5) RECEPTORES NA LINHA DE ACERTO
+      for (let lane = 0; lane < 5; lane++) {
+        laneFlash[lane] = Math.max(0, laneFlash[lane] - dt * 5);
+        const c = LANE_COLORS[lane];
+        const rp = getReceptorScreenPos(lane);
+        const rw = (m.bottomW / 5) * 0.38;
+        const rh = rw * 0.42;
+
+        ctx.fillStyle = lanesHeld[lane] || laneFlash[lane] > 0.1 ? c.hex : "rgba(255,255,255,0.08)";
+        ctx.strokeStyle = c.hex;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(rp.x, rp.y, rw, rh, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        if (laneFlash[lane] > 0.05) {
+          ctx.globalAlpha = laneFlash[lane] * 0.8;
+          ctx.drawImage(sprites.notes[lane], rp.x - rw * 1.4, rp.y - rw * 1.1, rw * 2.8, rw * 2.2);
+          ctx.globalAlpha = 1;
+        }
+      }
+
+      // 6) NOTAS + NOTAS CORRIDAS (SUSTAINS) + MOTION BLUR OTIMIZADO
+      const doBlur = settings.motionBlur && settings.quality !== "low" && !IS_MOBILE;
+      for (let i = 0; i < notesRuntime.length; i++) {
+        const n = notesRuntime[i];
+        if (n.hit && !n.holding) continue;
+        const endTime = n.time + n.duration;
+        if (endTime < songMs - 160) continue;
+        if (n.time > songMs + approachMs) break;
+
+        const laneFrac = (n.lane + 0.5) / 5;
+        const col = n.special ? "#facc15" : LANE_COLORS[n.lane].hex;
+
+        // Cauda da nota corrida (sustain)
+        if (n.duration > 0 && !n.holdDone) {
+          const headT = n.holding ? songMs : n.time;
+          const dHead = clamp(1 - (headT - songMs) / approachMs, 0, 1.05);
+          const dTail = clamp(1 - (endTime - songMs) / approachMs, 0, 1.05);
+          if (dTail < dHead) {
+            const pH = projectLanePoint(laneFrac, dHead);
+            const pT = projectLanePoint(laneFrac, dTail);
+            const wH = (pH.trackW / 5) * 0.22;
+            const wT = (pT.trackW / 5) * 0.16;
+
+            ctx.fillStyle = n.holding ? "#ffffff" : col;
+            ctx.globalAlpha = n.holding ? 0.92 : 0.7;
+            ctx.beginPath();
+            ctx.moveTo(pT.x - wT, pT.y);
+            ctx.lineTo(pT.x + wT, pT.y);
+            ctx.lineTo(pH.x + wH, pH.y);
+            ctx.lineTo(pH.x - wH, pH.y);
+            ctx.closePath();
+            ctx.fill();
+            ctx.globalAlpha = 1;
+          }
+        }
+
+        if (n.hit) continue; // cabeça já acertada (só desenha a cauda se estiver segurando)
+
+        const depth = 1 - (n.time - songMs) / approachMs;
+        if (depth < 0 || depth > 1.12) continue;
+        const pt = projectLanePoint(laneFrac, depth);
+        const rw = (pt.trackW / 5) * 0.36;
+        const rh = rw * 0.42;
+
+        // Motion blur otimizado (rastro vertical translúcido conforme velocidade)
+        if (doBlur && depth > 0.25) {
+          const stretch = rw * (0.45 + settings.noteSpeed * 0.32);
+          ctx.globalAlpha = 0.22;
+          ctx.fillStyle = col;
+          ctx.fillRect(pt.x - rw * 0.7, pt.y - stretch, rw * 1.4, stretch);
+          ctx.globalAlpha = 1;
+        }
+
+        const sprite = n.special ? sprites.fullStar : sprites.full[n.lane];
+        ctx.drawImage(sprite, pt.x - rw * 1.35, pt.y - rw * 1.05, rw * 2.7, rw * 2.1);
+      }
+
+      // 7) PARTÍCULAS (POOL FIXO)
+      for (let i = 0; i < MAX_PARTICLES; i++) {
+        const p = particles[i];
+        if (!p.active) continue;
+        p.life -= dt;
+        if (p.life <= 0) {
+          p.active = false;
+          continue;
+        }
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 480 * dt;
+        ctx.globalAlpha = p.life / p.maxLife;
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
+      }
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // EDITOR DE CHARTS INTEGRADO
+    // =========================================================================
+    const edCanvas = $("ed-canvas");
+    const ectx = edCanvas.getContext("2d");
+    const edAudio = new Audio();
+    let edAudioUrl = null;
+    let edAudioBase64 = "";
+    let edAudioMime = "audio/mpeg";
+    let edAudioName = "";
+    let edWaveform = [];
+    let edNotes = [];
+    let edUndoStack = [];
+    let edRedoStack = [];
+    let edSelectedIdx = -1;
+    let edDragging = null; // { mode: 'move'|'resize', idx, startX, startY, origTime, origDur }
+    let edRecHolds = {}; // lane -> { startTime, special }
+    let edRecActive = false;
+    let edLastBeat = -1;
+    let edRafId = 0;
+
+    // Posição (ms) do 1º tempo da música dentro do áudio
+    let edBeatOffset = 0;
+    function setBeatOffset(value, moveNotes = $("ed-beat-move").checked) {
+      const next = Math.max(0, Math.round(Number(value) || 0));
+      const delta = next - edBeatOffset;
+      if (delta && moveNotes && edNotes.length) {
+        edPushUndo();
+        edNotes.forEach((n) => { n.time = Math.max(0, n.time + delta); });
+      }
+      edBeatOffset = next;
+      edLastBeat = -1;
+      $("ed-beat-offset").value = next;
+    }
+    $("ed-beat-offset").addEventListener("change", (e) => setBeatOffset(e.target.value));
+    $("btn-beat-minus").addEventListener("click", () => setBeatOffset(edBeatOffset - 10));
+    $("btn-beat-plus").addEventListener("click", () => setBeatOffset(edBeatOffset + 10));
+    $("btn-beat-mark").addEventListener("click", () => {
+      setBeatOffset(edAudio.currentTime * 1000);
+      showToast(`1º tempo marcado em ${edBeatOffset} ms`);
+    });
+
+    function edPushUndo() {
+      edUndoStack.push(JSON.stringify(edNotes));
+      if (edUndoStack.length > 60) edUndoStack.shift();
+      edRedoStack = [];
+    }
+
+    function edUndo() {
+      if (!edUndoStack.length) return;
+      edRedoStack.push(JSON.stringify(edNotes));
+      edNotes = JSON.parse(edUndoStack.pop());
+      edSelectedIdx = -1;
+      edUpdateCount();
+    }
+
+    function edRedo() {
+      if (!edRedoStack.length) return;
+      edUndoStack.push(JSON.stringify(edNotes));
+      edNotes = JSON.parse(edRedoStack.pop());
+      edSelectedIdx = -1;
+      edUpdateCount();
+    }
+
+    function edUpdateCount() {
+      $("ed-notes-count").textContent = `${edNotes.length} notas`;
+    }
+
+    function edSnapTime(ms) {
+      const snap = Number($("ed-snap").value) || 0;
+      if (snap === 0) return Math.max(0, Math.round(ms));
+      const bpm = Math.max(40, Number($("ed-bpm").value) || 120);
+      const stepMs = (60000 / bpm) * (4 / snap);
+      return Math.max(0, Math.round(edBeatOffset + Math.round((ms - edBeatOffset) / stepMs) * stepMs));
+    }
+
+    let edBuffer = null;      // áudio decodificado, usado no "scrub"
+    let edScrubSource = null;
+
+    function edComputeWaveform(arrayBuffer) {
+      edBuffer = null;
+      try {
+        dsp.ensureContext();
+        dsp.ctx.decodeAudioData(arrayBuffer.slice(0), (decoded) => {
+          const ch = decoded.getChannelData(0);
+          const bins = 600;
+          const step = Math.max(1, Math.floor(ch.length / bins));
+          const wf = new Float32Array(bins);
+          for (let i = 0; i < bins; i++) {
+            let max = 0;
+            const start = i * step;
+            for (let j = 0; j < step; j += 16) {
+              const v = Math.abs(ch[start + j] || 0);
+              if (v > max) max = v;
+            }
+            wf[i] = max;
+          }
+          edWaveform = Array.from(wf);
+          edBuffer = decoded;
+        }, () => { edWaveform = []; });
+      } catch {
+        edWaveform = [];
+      }
+    }
+
+    function openEditor(loadFromActive = false) {
+      cancelCountdown();
+      gameAudio.pause();
+      gameState = "editor";
+      cancelAnimationFrame(rafId);
+      $("menu-view").classList.add("hidden-view");
+      $("game-view").classList.add("hidden-view");
+      $("editor-view").classList.remove("hidden-view");
+      resizeEditorCanvas();
+      if (loadFromActive && activeChart) edLoadChartObject(activeChart);
+      edUpdateCount();
+      cancelAnimationFrame(edRafId);
+      edRafId = requestAnimationFrame(edRenderLoop);
+    }
+
+    function edLoadChartObject(ch) {
+      $("ed-title").value = ch.title || "Sem título";
+      $("ed-artist").value = ch.artist || "Desconhecido";
+      $("ed-bpm").value = ch.bpm || 128;
+      $("ed-offset").value = ch.offsetMs || 0;
+      $("ed-difficulty").value = ch.difficulty || "Normal";
+      edNotes = Array.isArray(ch.notes) ? ch.notes.map((n) => ({
+        time: Math.max(0, Number(n.time) || 0),
+        lane: clamp(Number(n.lane) || 0, 0, 4),
+        duration: Math.max(0, Number(n.duration) || 0),
+        special: Boolean(n.special)
+      })) : [];
+      edAudioBase64 = ch.audioBase64 || "";
+      edAudioMime = ch.audioMime || "audio/mpeg";
+      edAudioName = ch.audioName || "audio.mp3";
+      setBeatOffset(ch.beatOffsetMs || 0, false);
+      edSetPalette(ch.palette);
+      edSetLyrics(ch.lyrics);
+      edStems = ch.stems || null;
+      edCover = ch.cover || "";
+      updateStemsButton();
+      if (edAudioBase64) {
+        if (edAudioUrl) URL.revokeObjectURL(edAudioUrl);
+        const bytes = base64ToUint8ArrayChunked(edAudioBase64);
+        const blob = new Blob([bytes], { type: edAudioMime });
+        edAudioUrl = URL.createObjectURL(blob);
+        edAudio.src = edAudioUrl;
+        $("ed-audio-status").textContent = edAudioName;
+        $("ed-audio-status").className = "text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30";
+        edComputeWaveform(bytes.buffer);
+      }
+      edUpdateCount();
+    }
+
+    function edBuildChartObject() {
+      return {
+        format: "rhythme-her",
+        version: 1,
+        title: $("ed-title").value.trim() || "Sem título",
+        artist: $("ed-artist").value.trim() || "Desconhecido",
+        bpm: Math.max(40, Number($("ed-bpm").value) || 128),
+        offsetMs: Number($("ed-offset").value) || 0,
+        difficulty: $("ed-difficulty").value,
+        lanes: 5,
+        audioMime: edAudioMime,
+        audioName: edAudioName,
+        audioBase64: edAudioBase64,
+        beatOffsetMs: edBeatOffset,
+        palette: edGetPalette(),
+        lyrics: edLyrics.length ? edLyrics : undefined,
+        stems: edStems || undefined,
+        cover: edCover || undefined,
+        notes: [...edNotes].sort((a, b) => a.time - b.time || a.lane - b.lane)
+      };
+    }
+
+    function resizeEditorCanvas() {
+      const wrap = $("ed-canvas-wrap");
+      const w = wrap.clientWidth;
+      const h = wrap.clientHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      edCanvas.width = Math.floor(w * dpr);
+      edCanvas.height = Math.floor(h * dpr);
+      edCanvas.style.width = `${w}px`;
+      edCanvas.style.height = `${h}px`;
+      ectx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function edPlayMetronomeClick(accent) {
+      try {
+        dsp.ensureContext();
+        const osc = dsp.ctx.createOscillator();
+        const gain = dsp.ctx.createGain();
+        osc.frequency.value = accent ? 1320 : 880; // 1º tempo do compasso soa mais agudo
+        gain.gain.setValueAtTime(0.08, dsp.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, dsp.ctx.currentTime + 0.05);
+        osc.connect(gain);
+        gain.connect(dsp.ctx.destination);
+        osc.start();
+        osc.stop(dsp.ctx.currentTime + 0.05);
+      } catch {}
+    }
+
+    function edRenderLoop() {
+      if (gameState !== "editor") return;
+      const w = edCanvas.clientWidth;
+      const h = edCanvas.clientHeight;
+      const pxPerSec = Number($("ed-zoom").value) || 180;
+      const curSec = edAudio.currentTime || 0;
+      const durSec = edAudio.duration || Math.max(30, curSec + 10);
+      const playheadX = w * 0.22;
+
+      const curMs = Math.round(curSec * 1000);
+      $("ed-time-display").textContent = `${formatTime(curMs / 1000)}.${String(curMs % 1000).padStart(3, "0")} / ${formatTime(durSec)}`;
+      if (!edAudio.paused) {
+        $("ed-seeker").value = Math.round((curSec / durSec) * 1000);
+        if ($("ed-metronome").checked) {
+          const bpm = Math.max(40, Number($("ed-bpm").value) || 120);
+          const beatIdx = Math.floor((curSec - edBeatOffset / 1000) / (60 / bpm));
+          if (beatIdx >= 0 && beatIdx !== edLastBeat) {
+            edLastBeat = beatIdx;
+            edPlayMetronomeClick(beatIdx % 4 === 0);
+          }
+        }
+      }
+
+      ectx.fillStyle = "#06040d";
+      ectx.fillRect(0, 0, w, h);
+
+      // Faixas das 5 pistas
+      const laneH = h / 5;
+      for (let l = 0; l < 5; l++) {
+        ectx.fillStyle = l % 2 === 0 ? "rgba(255,255,255,0.025)" : "rgba(0,0,0,0)";
+        ectx.fillRect(0, l * laneH, w, laneH);
+        ectx.strokeStyle = "rgba(255,255,255,0.08)";
+        ectx.beginPath();
+        ectx.moveTo(0, l * laneH);
+        ectx.lineTo(w, l * laneH);
+        ectx.stroke();
+      }
+
+      // Forma de onda simplificada no fundo
+      if (edWaveform.length > 0 && edAudio.duration) {
+        ectx.fillStyle = "rgba(192, 38, 211, 0.2)";
+        const bins = edWaveform.length;
+        const binDur = edAudio.duration / bins;
+        for (let i = 0; i < bins; i++) {
+          const t = i * binDur;
+          const x = playheadX + (t - curSec) * pxPerSec;
+          if (x < -4 || x > w + 4) continue;
+          const barH = edWaveform[i] * h * 0.72;
+          ectx.fillRect(x, (h - barH) * 0.5, Math.max(1.5, binDur * pxPerSec * 0.7), barH);
+        }
+      }
+
+      // Grade de batidas conforme BPM
+      const bpm = Math.max(40, Number($("ed-bpm").value) || 120);
+      const beatSec = 60 / bpm;
+      const startSec = Math.max(0, curSec - playheadX / pxPerSec);
+      const endSec = curSec + (w - playheadX) / pxPerSec;
+      const offSec = edBeatOffset / 1000;
+      const firstBeat = Math.max(0, Math.floor((startSec - offSec) / beatSec));
+      ectx.strokeStyle = "rgba(255,255,255,0.14)";
+      ectx.lineWidth = 1;
+      for (let b = firstBeat; offSec + b * beatSec <= endSec; b++) {
+        const x = playheadX + (offSec + b * beatSec - curSec) * pxPerSec;
+        ectx.strokeStyle = b % 4 === 0 ? "rgba(250,204,21,0.35)" : "rgba(255,255,255,0.1)";
+        ectx.beginPath();
+        ectx.moveTo(x, 0);
+        ectx.lineTo(x, h);
+        ectx.stroke();
+      }
+
+      // Notas
+      for (let i = 0; i < edNotes.length; i++) {
+        const n = edNotes[i];
+        const x = playheadX + (n.time / 1000 - curSec) * pxPerSec;
+        const nw = Math.max(14, (n.duration / 1000) * pxPerSec);
+        if (x + nw < -10 || x > w + 10) continue;
+        const y = n.lane * laneH + laneH * 0.16;
+        const nh = laneH * 0.68;
+
+        ectx.fillStyle = n.special ? "#facc15" : LANE_COLORS[n.lane].hex;
+        ectx.beginPath();
+        ectx.roundRect(x, y, nw, nh, 7);
+        ectx.fill();
+
+        if (i === edSelectedIdx) {
+          ectx.strokeStyle = "#ffffff";
+          ectx.lineWidth = 2.5;
+          ectx.stroke();
+        }
+        if (n.special) {
+          ectx.fillStyle = "#111";
+          ectx.font = "bold 12px sans-serif";
+          ectx.fillText("★", x + 5, y + nh * 0.62);
+        }
+      }
+
+      // Notas sendo gravadas em tempo real (seguradas)
+      Object.entries(edRecHolds).forEach(([laneStr, info]) => {
+        const lane = Number(laneStr);
+        const x = playheadX + (info.startTime / 1000 - curSec) * pxPerSec;
+        const nw = Math.max(12, ((curSec * 1000 - info.startTime) / 1000) * pxPerSec);
+        ectx.fillStyle = "rgba(244, 63, 94, 0.7)";
+        ectx.fillRect(x, lane * laneH + laneH * 0.2, nw, laneH * 0.6);
+      });
+
+      // Marcas dos versos da letra
+      ectx.font = "11px sans-serif";
+      ectx.fillStyle = "#67e8f9";
+      edLyrics.forEach((line, i) => {
+        const x = playheadX + (line.time / 1000 - curSec) * pxPerSec;
+        const next = edLyrics[i + 1];
+        const width = next ? ((next.time - line.time) / 1000) * pxPerSec - 6 : 200;
+        if (!line.text || x > w || x + width < 0 || width < 8) return;
+        ectx.fillRect(x, 0, 2, 16);
+        ectx.fillText(line.text, x + 5, 12, width);
+      });
+
+      // Playhead
+      ectx.strokeStyle = "#facc15";
+      ectx.lineWidth = 2.5;
+      ectx.beginPath();
+      ectx.moveTo(playheadX, 0);
+      ectx.lineTo(playheadX, h);
+      ectx.stroke();
+
+      edRafId = requestAnimationFrame(edRenderLoop);
+    }
+
+    // ---------- Navegação precisa (scroll e setas) ----------
+    const SCRUB_STEP = 0.01;      // 10 ms
+    const SCRUB_STEP_FAST = 0.1;  // 100 ms (com Shift)
+    const SCRUB_PREVIEW = 0.09;   // duração do trecho tocado
+
+    function edPlayScrub(time) {
+      if (!edBuffer) return;
+      dsp.ensureContext();
+      try { edScrubSource?.stop(); } catch {}
+      const ctx = dsp.ctx;
+      const source = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      const now = ctx.currentTime;
+      source.buffer = edBuffer;
+      source.playbackRate.value = Number($("ed-speed").value) || 1;
+      // entrada e saída suaves para não estalar
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(1, now + 0.005);
+      gain.gain.setValueAtTime(1, now + SCRUB_PREVIEW - 0.015);
+      gain.gain.linearRampToValueAtTime(0, now + SCRUB_PREVIEW);
+      source.connect(gain);
+      gain.connect(ctx.destination);
+      source.start(now, Math.min(time, Math.max(0, edBuffer.duration - 0.01)));
+      source.stop(now + SCRUB_PREVIEW);
+      edScrubSource = source;
+    }
+
+    function edNudge(seconds) {
+      const duration = edAudio.duration;
+      if (!duration) return;
+      const time = clamp(Math.round((edAudio.currentTime + seconds) * 1000) / 1000, 0, duration);
+      edAudio.currentTime = time;
+      edLastBeat = -1;
+      $("ed-seeker").value = Math.round((time / duration) * 1000);
+      if (edAudio.paused) edPlayScrub(time);
+    }
+
+    let edWheelSum = 0;
+    edCanvas.addEventListener("wheel", (e) => {
+      if (e.ctrlKey) return; // mantém o zoom do navegador
+      e.preventDefault();
+      const delta = e.deltaY || e.deltaX; // Shift+scroll vira deltaX em alguns navegadores
+      if (e.deltaMode !== 0) return edNudge(Math.sign(delta) * (e.shiftKey ? SCRUB_STEP_FAST : SCRUB_STEP));
+      edWheelSum += delta;
+      const steps = Math.trunc(edWheelSum / 50);
+      if (!steps) return;
+      edWheelSum -= steps * 50;
+      edNudge(clamp(steps, -3, 3) * (e.shiftKey ? SCRUB_STEP_FAST : SCRUB_STEP));
+    }, { passive: false });
+
+    window.addEventListener("keydown", (e) => {
+      if (gameState !== "editor" || (e.code !== "ArrowLeft" && e.code !== "ArrowRight")) return;
+      if (settings.keys.includes(e.code) || e.ctrlKey || e.altKey || e.metaKey) return;
+      const t = e.target;
+      if (t.tagName === "TEXTAREA" || t.tagName === "SELECT" || (t.tagName === "INPUT" && !["range", "checkbox"].includes(t.type))) return;
+      e.preventDefault();
+      edNudge((e.code === "ArrowRight" ? 1 : -1) * (e.shiftKey ? SCRUB_STEP_FAST : SCRUB_STEP));
+    });
+
+    function edHitTest(mx, my) {
+      const w = edCanvas.clientWidth;
+      const h = edCanvas.clientHeight;
+      const laneH = h / 5;
+      const pxPerSec = Number($("ed-zoom").value) || 180;
+      const curSec = edAudio.currentTime || 0;
+      const playheadX = w * 0.22;
+
+      for (let i = edNotes.length - 1; i >= 0; i--) {
+        const n = edNotes[i];
+        const x = playheadX + (n.time / 1000 - curSec) * pxPerSec;
+        const nw = Math.max(16, (n.duration / 1000) * pxPerSec);
+        const y = n.lane * laneH + laneH * 0.16;
+        const nh = laneH * 0.68;
+        if (mx >= x && mx <= x + nw && my >= y && my <= y + nh) {
+          return { idx: i, isTail: mx >= x + nw - 12 && nw > 18 };
+        }
+      }
+      return null;
+    }
+
+    edCanvas.addEventListener("pointerdown", (e) => {
+      const rect = edCanvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const hit = edHitTest(mx, my);
+      if (hit) {
+        edSelectedIdx = hit.idx;
+        const n = edNotes[hit.idx];
+        edPushUndo();
+        edDragging = { mode: hit.isTail ? "resize" : "move", idx: hit.idx, startX: mx, origTime: n.time, origDur: n.duration };
+      } else {
+        // Criar nova nota em área vazia
+        const w = edCanvas.clientWidth;
+        const laneH = edCanvas.clientHeight / 5;
+        const pxPerSec = Number($("ed-zoom").value) || 180;
+        const curSec = edAudio.currentTime || 0;
+        const playheadX = w * 0.22;
+        const tMs = edSnapTime((curSec + (mx - playheadX) / pxPerSec) * 1000);
+        const lane = clamp(Math.floor(my / laneH), 0, 4);
+        edPushUndo();
+        edNotes.push({ time: tMs, lane, duration: 0, special: $("ed-special-mode").checked });
+        edSelectedIdx = edNotes.length - 1;
+        edUpdateCount();
+      }
+    });
+
+    edCanvas.addEventListener("pointermove", (e) => {
+      if (!edDragging) return;
+      const rect = edCanvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const pxPerSec = Number($("ed-zoom").value) || 180;
+      const dxMs = ((mx - edDragging.startX) / pxPerSec) * 1000;
+      const n = edNotes[edDragging.idx];
+      if (!n) return;
+      if (edDragging.mode === "move") {
+        n.time = edSnapTime(edDragging.origTime + dxMs);
+        n.lane = clamp(Math.floor(my / (edCanvas.clientHeight / 5)), 0, 4);
+      } else {
+        n.duration = Math.max(0, Math.round(edDragging.origDur + dxMs));
+      }
+    });
+
+    window.addEventListener("pointerup", () => { edDragging = null; });
+    edCanvas.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      const rect = edCanvas.getBoundingClientRect();
+      const hit = edHitTest(e.clientX - rect.left, e.clientY - rect.top);
+      if (hit) {
+        edPushUndo();
+        edNotes[hit.idx].special = !edNotes[hit.idx].special;
+      }
+    });
+
+    function edRecLaneDown(lane) {
+      if (!edRecActive || edAudio.paused || edRecHolds[lane]) return;
+      edRecHolds[lane] = {
+        startTime: edSnapTime(edAudio.currentTime * 1000),
+        special: $("ed-special-mode").checked
+      };
+    }
+
+    function edRecLaneUp(lane) {
+      const info = edRecHolds[lane];
+      if (!info) return;
+      delete edRecHolds[lane];
+      const rawDur = edAudio.currentTime * 1000 - info.startTime;
+      const duration = rawDur >= 180 ? Math.round(rawDur) : 0;
+      edPushUndo();
+      edNotes.push({ time: info.startTime, lane, duration, special: info.special });
+      edUpdateCount();
+    }
+
+    // =========================================================================
+    // EVENTOS GERAIS DE MENU, ARQUIVO, TECLADO E TOUCH
+    // =========================================================================
+    function handleHerFile(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (parsed.format !== "rhythme-her" || !Array.isArray(parsed.notes)) {
+            throw new Error("Formato inválido");
+          }
+          currentSong = null;
+          startGameplay(parsed);
+        } catch {
+          showToast("Arquivo .her inválido ou corrompido.");
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    $("btn-load-her").addEventListener("click", () => $("menu-her-input").click());
+    $("menu-her-input").addEventListener("change", (e) => handleHerFile(e.target.files[0]));
+
+    // Drag and drop na Tela Inicial
+    const dz = $("drop-zone");
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("border-emerald-400"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("border-emerald-400"));
+    dz.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dz.classList.remove("border-emerald-400");
+      handleHerFile(e.dataTransfer.files[0]);
+    });
+
+    $("btn-play-demo").addEventListener("click", () => {
+      showToast("Gerando demo em memória...");
+      currentSong = null;
+      setTimeout(() => startGameplay(buildDemoChartAndAudio()), 30);
+    });
+    $("btn-download-demo").addEventListener("click", () => {
+      const demo = buildDemoChartAndAudio();
+      downloadTextFile("rhythme-demo.her", JSON.stringify(demo), "application/json");
+      showToast("Demo .her baixada!");
+    });
+    $("btn-open-editor").addEventListener("click", () => openEditor(false));
+
+    // Pausa e Resultados
+    $("btn-game-pause").addEventListener("click", pauseGame);
+    $("btn-pause-resume").addEventListener("click", resumeGame);
+    $("btn-pause-restart").addEventListener("click", () => startGameplay(activeChart));
+    $("btn-pause-menu").addEventListener("click", leaveGame);
+    $("btn-res-replay").addEventListener("click", () => startGameplay(activeChart));
+    $("btn-res-menu").addEventListener("click", leaveGame);
+
+    // Editor bindings
+    $("btn-editor-back").addEventListener("click", () => { edAudio.pause(); returnToMenu(); });
+    $("btn-ed-import-audio").addEventListener("click", () => $("ed-audio-input").click());
+    $("ed-audio-input").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      edStems = null; // áudio novo invalida a análise anterior
+      setBeatOffset(0, false);
+      if (edAudioBase64) edSetLyrics([]); // trocou de música: a letra antiga não vale
+      updateStemsButton();
+      edAudioName = file.name;
+      edAudioMime = file.type || "audio/mpeg";
+      const reader = new FileReader();
+      reader.onload = () => {
+        const buf = reader.result;
+        edAudioBase64 = arrayBufferToBase64Chunked(buf);
+        if (edAudioUrl) URL.revokeObjectURL(edAudioUrl);
+        edAudioUrl = URL.createObjectURL(file);
+        edAudio.src = edAudioUrl;
+        $("ed-audio-status").textContent = file.name;
+        $("ed-audio-status").className = "text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30";
+        edComputeWaveform(buf);
+        showToast("Áudio importado com sucesso!");
+      };
+      reader.readAsArrayBuffer(file);
+    });
+
+    $("btn-ed-import-her").addEventListener("click", () => $("ed-her-input").click());
+    $("ed-her-input").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          edLoadChartObject(JSON.parse(reader.result));
+          showToast("Chart .her aberta no editor!");
+        } catch {
+          showToast("Erro ao ler .her");
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    $("btn-ed-play").addEventListener("click", () => {
+      if (edAudio.paused) {
+        edAudio.playbackRate = Number($("ed-speed").value) || 1;
+        edLastBeat = -1;
+        edAudio.play().catch(() => showToast("Importe um áudio primeiro."));
+        $("btn-ed-play").textContent = "❚❚ Pause";
+      } else {
+        edAudio.pause();
+        $("btn-ed-play").textContent = "▶ Play";
+      }
+    });
+    $("btn-ed-stop").addEventListener("click", () => {
+      edAudio.pause();
+      edAudio.currentTime = 0;
+      $("btn-ed-play").textContent = "▶ Play";
+    });
+    $("btn-ed-rec").addEventListener("click", () => {
+      edRecActive = !edRecActive;
+      $("btn-ed-rec").className = edRecActive
+        ? "btn-arcade px-3 py-1.5 rounded-xl bg-rose-600 text-white font-black animate-pulse"
+        : "btn-arcade px-3 py-1.5 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-300 font-bold";
+    });
+    $("ed-speed").addEventListener("change", (e) => { edAudio.playbackRate = Number(e.target.value) || 1; });
+    $("ed-seeker").addEventListener("input", (e) => {
+      if (edAudio.duration) edAudio.currentTime = (Number(e.target.value) / 1000) * edAudio.duration;
+    });
+    $("btn-ed-undo").addEventListener("click", edUndo);
+    $("btn-ed-redo").addEventListener("click", edRedo);
+    $("btn-ed-toggle-star").addEventListener("click", () => {
+      if (edSelectedIdx >= 0 && edNotes[edSelectedIdx]) {
+        edPushUndo();
+        edNotes[edSelectedIdx].special = !edNotes[edSelectedIdx].special;
+      }
+    });
+    $("btn-ed-delete").addEventListener("click", () => {
+      if (edSelectedIdx >= 0) {
+        edPushUndo();
+        edNotes.splice(edSelectedIdx, 1);
+        edSelectedIdx = -1;
+        edUpdateCount();
+      }
+    });
+    $("btn-ed-clear").addEventListener("click", () => {
+      if (edNotes.length === 0) return;
+      if (confirm("Deseja realmente limpar TODA a chart e recomeçar do zero?")) {
+        edPushUndo();
+        edNotes = [];
+        edSelectedIdx = -1;
+        edUpdateCount();
+        showToast("Chart limpa!");
+      }
+    });
+    $("btn-ed-test").addEventListener("click", () => {
+      if (!edAudioBase64) return showToast("Importe um áudio antes de testar.");
+      edAudio.pause();
+      currentSong = null;
+      startGameplay(edBuildChartObject());
+    });
+    $("btn-ed-export").addEventListener("click", () => {
+      const ch = edBuildChartObject();
+      const safeName = `${ch.artist} - ${ch.title}`.replace(/[\\/:*?"<>|]+/g, " ").trim() || "chart";
+      if (ch.cover) {
+        const a = document.createElement("a");
+        a.href = ch.cover;
+        a.download = `${safeName}.jpg`;
+        a.click();
+      }
+      downloadTextFile(`${safeName}.her`, JSON.stringify(ch), "application/json");
+      showToast(`Exportado: ${safeName}.her`);
+    });
+
+    document.querySelectorAll("[data-ed-lane]").forEach((btn) => {
+      const lane = Number(btn.dataset.edLane);
+      btn.addEventListener("pointerdown", (e) => { e.preventDefault(); btn.classList.add("active"); edRecLaneDown(lane); });
+      btn.addEventListener("pointerup", () => { btn.classList.remove("active"); edRecLaneUp(lane); });
+      btn.addEventListener("pointerleave", () => { btn.classList.remove("active"); edRecLaneUp(lane); });
+    });
+
+    // Toque multi-dedo: cada dedo é tratado separadamente (notas duplas e acordes)
+    const laneButtons = [...document.querySelectorAll("#touch-controls [data-lane]")];
+    const fingers = new Map(); // identificador do toque -> pista
+
+    function laneFromX(x) {
+      const m = getTrackMetrics();
+      return clamp(Math.floor((x - (m.cx - m.bottomW / 2)) / (m.bottomW / 5)), 0, 4);
+    }
+    function pressLane(lane, stamp) {
+      laneButtons[lane].classList.add("active");
+      handleLanePress(lane, stamp);
+    }
+    function releaseLane(lane) {
+      laneButtons[lane].classList.remove("active");
+      handleLaneRelease(lane);
+    }
+
+    // Vale tocar no botão, entre os botões ou direto na caixa de acerto
+    $("game-view").addEventListener("touchstart", (e) => {
+      for (const t of e.changedTouches) {
+        if (t.target.closest("#btn-game-pause, #touch-special-btn, #pause-modal, #results-modal")) continue;
+        if (t.clientY < getTrackMetrics().hitY - 110) continue;
+        e.preventDefault(); // impede seleção, zoom e rolagem
+        const lane = laneFromX(t.clientX);
+        fingers.set(t.identifier, lane);
+        pressLane(lane, e.timeStamp);
+      }
+    }, { passive: false });
+    const liftFinger = (e) => {
+      for (const t of e.changedTouches) {
+        const lane = fingers.get(t.identifier);
+        if (lane === undefined) continue;
+        fingers.delete(t.identifier);
+        if (![...fingers.values()].includes(lane)) releaseLane(lane);
+      }
+    };
+    window.addEventListener("touchend", liftFinger);
+    window.addEventListener("touchcancel", liftFinger);
+
+    // Mouse/caneta (o toque já é tratado acima)
+    laneButtons.forEach((btn, lane) => {
+      btn.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "touch") return;
+        e.preventDefault();
+        btn.setPointerCapture?.(e.pointerId);
+        pressLane(lane, e.timeStamp);
+      });
+      const up = (e) => { if (e.pointerType !== "touch") releaseLane(lane); };
+      btn.addEventListener("pointerup", up);
+      btn.addEventListener("pointercancel", up);
+    });
+
+    // Nada de seleção de texto ou menu ao segurar o dedo
+    const isField = (t) => t?.closest?.("input, textarea");
+    document.addEventListener("selectstart", (e) => { if (!isField(e.target)) e.preventDefault(); });
+    document.addEventListener("contextmenu", (e) => { if (!isField(e.target)) e.preventDefault(); });
+    document.addEventListener("gesturestart", (e) => e.preventDefault()); // pinça no iOS
+    $("touch-special-btn").addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      activateSpecialMode();
+    });
+
+    // Teclado Global
+    window.addEventListener("keydown", (e) => {
+      if (e.repeat) return;
+      const tag = (e.target && e.target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+
+      if (gameState === "playing") {
+        if (e.code === "Escape" || e.code === "KeyP") return pauseGame();
+        if (e.code === settings.specialKey) { e.preventDefault(); return activateSpecialMode(); }
+        const lane = settings.keys.indexOf(e.code);
+        if (lane >= 0) { e.preventDefault(); handleLanePress(lane, e.timeStamp); }
+      } else if (gameState === "paused") {
+        if (e.code === "Escape" || e.code === "KeyP") resumeGame();
+      } else if (gameState === "editor") {
+        if (e.ctrlKey && e.code === "KeyZ") { e.preventDefault(); return edUndo(); }
+        if (e.ctrlKey && e.code === "KeyY") { e.preventDefault(); return edRedo(); }
+        if (e.code === "Delete" && edSelectedIdx >= 0) {
+          edPushUndo();
+          edNotes.splice(edSelectedIdx, 1);
+          edSelectedIdx = -1;
+          edUpdateCount();
+        }
+        const lane = settings.keys.indexOf(e.code);
+        if (lane >= 0) edRecLaneDown(lane);
+        else if (e.code === "KeyM") $("btn-beat-mark").click();
+      }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      if (gameState === "playing" || gameState === "paused" || gameState === "countdown") {
+        const lane = settings.keys.indexOf(e.code);
+        if (lane >= 0) handleLaneRelease(lane);
+      } else if (gameState === "editor") {
+        const lane = settings.keys.indexOf(e.code);
+        if (lane >= 0) edRecLaneUp(lane);
+      }
+    });
+
+    // Configurações Modal & Remapeamento
+    let remappingTarget = null; // 0..4 | 'special'
+    function renderKeybindGrid() {
+      const grid = $("keybind-grid");
+      grid.innerHTML = "";
+      settings.keys.forEach((code, idx) => {
+        const btn = document.createElement("button");
+        btn.className = "py-2 px-1 rounded-xl border text-xs font-black " +
+          (remappingTarget === idx ? "border-yellow-400 bg-yellow-500/30 text-yellow-200" : "border-white/20 bg-white/5 text-white");
+        btn.innerHTML = `<div class="text-[10px] text-slate-400">P${idx + 1}</div><div>${remappingTarget === idx ? "..." : keyLabel(code)}</div>`;
+        btn.onclick = () => { remappingTarget = idx; renderKeybindGrid(); };
+        grid.appendChild(btn);
+      });
+      const spBtn = document.createElement("button");
+      spBtn.className = "py-2 px-1 rounded-xl border text-xs font-black " +
+        (remappingTarget === "special" ? "border-yellow-400 bg-yellow-500/30 text-yellow-200" : "border-yellow-400/40 bg-yellow-500/15 text-yellow-200");
+      spBtn.innerHTML = `<div class="text-[10px] text-yellow-300/80">★ ESP</div><div>${remappingTarget === "special" ? "..." : keyLabel(settings.specialKey)}</div>`;
+      spBtn.onclick = () => { remappingTarget = "special"; renderKeybindGrid(); };
+      grid.appendChild(spBtn);
+    }
+
+    window.addEventListener("keydown", (e) => {
+      if (remappingTarget === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (remappingTarget === "special") settings.specialKey = e.code;
+      else settings.keys[remappingTarget] = e.code;
+      remappingTarget = null;
+      renderKeybindGrid();
+    }, true);
+
+    $("btn-open-settings").addEventListener("click", () => {
+      $("cfg-quality").value = settings.quality;
+      $("cfg-speed").value = settings.noteSpeed;
+      $("cfg-speed-val").textContent = `${settings.noteSpeed.toFixed(1)}x`;
+      $("cfg-offset").value = settings.offsetMs;
+      $("cfg-offset-val").textContent = `${settings.offsetMs} ms`;
+      $("cfg-motion-blur").checked = settings.motionBlur;
+      $("cfg-debug").checked = settings.showDebug;
+      remappingTarget = null;
+      renderKeybindGrid();
+      $("settings-modal").classList.remove("hidden-view");
+    });
+    $("cfg-speed").addEventListener("input", (e) => $("cfg-speed-val").textContent = `${Number(e.target.value).toFixed(1)}x`);
+    $("cfg-offset").addEventListener("input", (e) => $("cfg-offset-val").textContent = `${e.target.value} ms`);
+    $("btn-reset-keys").addEventListener("click", () => {
+      settings.keys = [...DEFAULT_SETTINGS.keys];
+      settings.specialKey = DEFAULT_SETTINGS.specialKey;
+      renderKeybindGrid();
+    });
+    $("btn-close-settings").addEventListener("click", () => { remappingTarget = null; $("settings-modal").classList.add("hidden-view"); });
+    $("btn-save-settings").addEventListener("click", () => {
+      settings.quality = $("cfg-quality").value;
+      settings.noteSpeed = Number($("cfg-speed").value);
+      settings.offsetMs = Number($("cfg-offset").value);
+      settings.motionBlur = $("cfg-motion-blur").checked;
+      settings.showDebug = $("cfg-debug").checked;
+      saveSettings();
+      remappingTarget = null;
+      $("settings-modal").classList.add("hidden-view");
+      showToast("Configurações salvas!");
+    });
+
+    window.addEventListener("resize", () => {
+      if (["playing", "paused", "countdown"].includes(gameState)) resizeGameCanvas();
+      if (gameState === "editor") resizeEditorCanvas();
+    });
+
+    // =========================================================================
+    // HTDemucs: SEPARAÇÃO DE STEMS (feita 1x no editor e gravada dentro do .her)
+    // Ref.: Michaels, A. (2026). HTDemucs Model Variant Comparison.
+    //       https://stemsplitter.github.io/research/model-comparison/
+    // O modelo entrega drums/bass/other/vocals. Kick e caixa são extraídos
+    // por filtros aplicados sobre o stem "drums".
+    // =========================================================================
+    const ORT_BASE = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/";
+    const DEMUCS_URL = "https://cdn.jsdelivr.net/npm/demucs-web@1.0.2/src/index.js";
+    const STEM_FPS = 100;
+    let edStems = null;
+    let edCover = "";
+    let stemsBusy = false;
+    let demucs = null;
+
+    // Filtro biquad (fórmulas RBJ)
+    function biquad(x, type, freq, q, sr) {
+      const w = (2 * Math.PI * freq) / sr;
+      const alpha = Math.sin(w) / (2 * q);
+      const cos = Math.cos(w);
+      let b0, b1, b2;
+      if (type === "lowpass") { b0 = (1 - cos) / 2; b1 = 1 - cos; b2 = b0; }
+      else { b0 = alpha; b1 = 0; b2 = -alpha; } // bandpass
+      const a0 = 1 + alpha, a1 = -2 * cos, a2 = 1 - alpha;
+      const y = new Float32Array(x.length);
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+      for (let i = 0; i < x.length; i++) {
+        const v = (b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0;
+        x2 = x1; x1 = x[i]; y2 = y1; y1 = v;
+        y[i] = v;
+      }
+      return y;
+    }
+
+    function rmsEnvelope(x, sr) {
+      const hop = Math.round(sr / STEM_FPS);
+      const env = new Float32Array(Math.ceil(x.length / hop));
+      for (let f = 0; f < env.length; f++) {
+        let sum = 0;
+        const end = Math.min(x.length, (f + 1) * hop);
+        for (let i = f * hop; i < end; i++) sum += x[i] * x[i];
+        env[f] = Math.sqrt(sum / hop);
+      }
+      return env;
+    }
+
+    function percentile(arr, p) {
+      const s = Float32Array.from(arr).sort();
+      return s[Math.floor((s.length - 1) * p)] || 0;
+    }
+
+    // Detecta os golpes (ataques) e guarda a força de cada um (0..255)
+    function detectOnsets(env) {
+      const n = env.length;
+      const out = new Uint8Array(n);
+      const peak = percentile(env, 0.98);
+      if (peak < 0.005) return out;
+      const flux = new Float32Array(n);
+      for (let i = 0; i < n; i++) flux[i] = Math.max(0, env[i] - (i ? env[i - 1] : 0));
+      const prefix = new Float64Array(n + 1);
+      for (let i = 0; i < n; i++) prefix[i + 1] = prefix[i] + flux[i];
+      let last = -100;
+      for (let i = 0; i < n; i++) {
+        const a = Math.max(0, i - 50), b = Math.min(n, i + 50);
+        const threshold = ((prefix[b] - prefix[a]) / (b - a)) * 1.5 + peak * 0.12;
+        if (flux[i] < threshold || i - last < 9) continue;
+        let isMax = true;
+        for (let j = Math.max(0, i - 3); j <= Math.min(n - 1, i + 3); j++) if (flux[j] > flux[i]) isMax = false;
+        if (!isMax) continue;
+        let top = 0;
+        for (let j = i; j < Math.min(n, i + 4); j++) top = Math.max(top, env[j]);
+        if (top < peak * 0.35) continue; // descarta vazamento de outras peças
+        out[i] = Math.round(clamp(top / peak, 0, 1) * 255);
+        last = i;
+      }
+      return out;
+    }
+
+    function analyzeStems(drumsMono, vocalsMono, sr) {
+      const low = biquad(biquad(drumsMono, "lowpass", 130, 0.707, sr), "lowpass", 130, 0.707, sr);
+      const body = rmsEnvelope(biquad(drumsMono, "bandpass", 220, 1.6, sr), sr);
+      const snap = rmsEnvelope(biquad(drumsMono, "bandpass", 3200, 1.0, sr), sr);
+      // Caixa = corpo E estalo ao mesmo tempo (descarta boa parte de bumbo e chimbal)
+      const snareEnv = body.map((v, i) => Math.sqrt(v * snap[i]));
+      const vocEnv = rmsEnvelope(vocalsMono, sr);
+      const vocPeak = Math.max(0.02, percentile(vocEnv, 0.98));
+      const vocal = Uint8Array.from(vocEnv, (v) => {
+        const k = v / vocPeak;
+        return k < 0.08 ? 0 : Math.round(clamp(k, 0, 1) * 255);
+      });
+      return {
+        model: "htdemucs",
+        fps: STEM_FPS,
+        kick: arrayBufferToBase64Chunked(detectOnsets(rmsEnvelope(low, sr)).buffer),
+        snare: arrayBufferToBase64Chunked(detectOnsets(snareEnv).buffer),
+        vocal: arrayBufferToBase64Chunked(vocal.buffer)
+      };
+    }
+
+    async function loadModelBytes(url, onProgress) {
+      let cache = null;
+      try {
+        cache = await caches.open("rhythme-htdemucs");
+        const hit = await cache.match(url);
+        if (hit) return await hit.arrayBuffer();
+      } catch {}
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`Falha ao baixar o modelo (${res.status})`);
+      const buf = await readWithProgress(res, onProgress);
+      try { await cache?.put(url, new Response(buf.slice(0))); } catch {}
+      return buf;
+    }
+
+    async function readWithProgress(res, onProgress) {
+      const total = Number(res.headers.get("Content-Length")) || 0;
+      if (!res.body) return res.arrayBuffer();
+      const reader = res.body.getReader();
+      const chunks = [];
+      let loaded = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        loaded += value.length;
+        onProgress?.(loaded, total);
+      }
+      return new Blob(chunks).arrayBuffer();
+    }
+
+    function updateStemsButton() {
+      if (!stemsBusy) $("btn-ed-stems").textContent = edStems ? "✓ Stems HTDemucs" : "Separar stems (HTDemucs)";
+    }
+
+    async function runStemSeparation() {
+      if (stemsBusy) return;
+      if (!edAudioBase64) return showToast("Importe um áudio primeiro.");
+      if (!navigator.gpu && !confirm("Este navegador não tem WebGPU: a separação pode demorar muitos minutos. Continuar?")) return;
+      stemsBusy = true;
+      const btn = $("btn-ed-stems");
+      const audioAtStart = edAudioBase64;
+      try {
+        btn.textContent = "Preparando áudio...";
+        dsp.ensureContext();
+        const bytes = base64ToUint8ArrayChunked(audioAtStart);
+        const decoded = await dsp.ctx.decodeAudioData(bytes.buffer);
+        const SR = 44100; // taxa exigida pelo HTDemucs
+        const off = new OfflineAudioContext(2, Math.ceil(decoded.duration * SR), SR);
+        const src = off.createBufferSource();
+        src.buffer = decoded;
+        src.connect(off.destination);
+        src.start();
+        const audio = await off.startRendering();
+
+        if (!demucs) {
+          const [ort, lib] = await Promise.all([import(ORT_BASE + "ort.webgpu.min.mjs"), import(DEMUCS_URL)]);
+          ort.env.wasm.wasmPaths = ORT_BASE;
+          const proc = new lib.DemucsProcessor({
+            ort,
+            onProgress: (p) => { btn.textContent = `Separando ${Math.round(p.progress * 100)}%`; }
+          });
+          const model = await loadModelBytes(lib.CONSTANTS.DEFAULT_MODEL_URL, (l, t) => {
+            btn.textContent = t ? `Modelo ${Math.round((l / t) * 100)}%` : `Modelo ${Math.round(l / 1e6)} MB`;
+          });
+          await proc.loadModel(model);
+          demucs = proc;
+        }
+
+        btn.textContent = "Separando 0%";
+        const result = await demucs.separate(audio.getChannelData(0), audio.getChannelData(1));
+        const mono = (s) => s.left.map((v, i) => (v + s.right[i]) * 0.5);
+        if (edAudioBase64 !== audioAtStart) throw new Error("O áudio mudou durante a análise.");
+        edStems = analyzeStems(mono(result.drums), mono(result.vocals), SR);
+        showToast("Stems prontos! Agora exporte o .her.", 4000);
+      } catch (err) {
+        console.error(err);
+        showToast(`Erro na separação: ${err.message || err}`, 5000);
+      } finally {
+        stemsBusy = false;
+        updateStemsButton();
+      }
+    }
+
+    // ---------- Uso dos stems durante a partida ----------
+    let stemRT = null;
+    function resetStems(stems) {
+      stemRT = null;
+      if (!stems || !stems.kick) return;
+      try {
+        stemRT = {
+          fps: stems.fps || STEM_FPS,
+          kick: base64ToUint8ArrayChunked(stems.kick),
+          snare: base64ToUint8ArrayChunked(stems.snare),
+          vocal: base64ToUint8ArrayChunked(stems.vocal),
+          last: -1, k: 0, s: 0, v: 0
+        };
+      } catch { stemRT = null; }
+    }
+
+    function applyStems(tSec, dt) {
+      const r = stemRT;
+      if (!r) return;
+      const frame = Math.floor(tSec * r.fps);
+      if (frame < r.last || frame - r.last > r.fps) r.last = frame - 1;
+      r.k = Math.max(0, r.k - dt * 5.2);
+      r.s = Math.max(0, r.s - dt * 6.5);
+      for (let i = r.last + 1; i <= frame; i++) {
+        if (r.kick[i]) r.k = r.kick[i] / 255;
+        if (r.snare[i]) r.s = r.snare[i] / 255;
+      }
+      r.last = frame;
+      r.v += ((r.vocal[frame] || 0) / 255 - r.v) * Math.min(1, dt * 10);
+      dsp.kickPulse = r.k;
+      dsp.snarePulse = r.s;
+      dsp.vocalSmooth = r.v;
+    }
+
+    // ---------- Capa do álbum ----------
+    $("btn-ed-cover").addEventListener("click", () => $("ed-cover-input").click());
+    $("ed-cover-input").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const img = await createImageBitmap(file);
+        const side = Math.min(img.width, img.height);
+        const cv = document.createElement("canvas");
+        cv.width = cv.height = 500;
+        cv.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 500, 500);
+        edCover = cv.toDataURL("image/jpeg", 0.85);
+        showToast("Capa adicionada! Ela é exportada junto com o .her.");
+      } catch {
+        showToast("Imagem inválida.");
+      }
+    });
+    $("btn-ed-stems").addEventListener("click", runStemSeparation);
+
+    // =========================================================================
+    // ONLINE: LOGIN (SUPABASE), BIBLIOTECA (GOOGLE DRIVE), PLACARES E PEDIDOS
+    // =========================================================================
+    const sb = window.supabase && CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY
+      ? window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY)
+      : null;
+    let user = null;
+    let songs = [];
+    let bestScores = new Map();
+    let currentSong = null;   // música online em jogo (null = arquivo local/demo)
+    let pendingLoad = null;
+
+    const folderId = () => {
+      const raw = CONFIG.DRIVE_FOLDER.trim();
+      const m = raw.match(/folders\/([\w-]+)/) || raw.match(/[?&]id=([\w-]+)/);
+      return m ? m[1] : raw;
+    };
+    const driveMedia = (id) =>
+      `https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true&key=${encodeURIComponent(CONFIG.GOOGLE_API_KEY)}`;
+    const show = (id, on) => $(id).classList.toggle("hidden-view", !on);
+    const userName = () => user?.user_metadata?.username || user?.email?.split("@")[0] || "";
+
+    function missingConfig() {
+      return ["SUPABASE_URL", "SUPABASE_ANON_KEY", "GOOGLE_API_KEY", "DRIVE_FOLDER"].filter((k) => !CONFIG[k]);
+    }
+
+    async function goOnline() {
+      const missing = missingConfig();
+      if (missing.length) return showToast(`Falta configurar: ${missing.join(", ")}`, 5000);
+      if (!sb) return showToast("Não foi possível carregar o Supabase. Verifique a conexão.");
+      dsp.ensureContext();
+      const { data } = await sb.auth.getSession();
+      user = data.session?.user || null;
+      if (!user) {
+        $("auth-msg").textContent = "";
+        show("auth-modal", true);
+        return;
+      }
+      openOnline();
+    }
+
+    function openOnline() {
+      returnToMenu();
+      gameState = "online";
+      show("menu-view", false);
+      show("online-view", true);
+      $("online-user").textContent = `👤 ${userName()}`;
+      loadLibrary();
+    }
+
+    function leaveGame() {
+      if (currentSong && user) openOnline();
+      else returnToMenu();
+    }
+
+    // ---------- Login sem verificação de e-mail ----------
+    async function authenticate(isSignup) {
+      const name = $("auth-user").value.trim().toLowerCase();
+      const password = $("auth-pass").value;
+      const msg = $("auth-msg");
+      if (!/^[a-z0-9_]{3,20}$/.test(name)) return (msg.textContent = "Usuário: 3 a 20 letras, números ou _.");
+      if (password.length < 6) return (msg.textContent = "A senha precisa de 6 caracteres ou mais.");
+      msg.textContent = "Aguarde...";
+      const email = `${name}@${CONFIG.AUTH_EMAIL_DOMAIN}`;
+      const { data, error } = isSignup
+        ? await sb.auth.signUp({ email, password, options: { data: { username: name } } })
+        : await sb.auth.signInWithPassword({ email, password });
+      if (error) {
+        if (/already registered/i.test(error.message)) msg.textContent = "Esse usuário já existe.";
+        else if (/invalid login/i.test(error.message)) msg.textContent = "Usuário ou senha incorretos.";
+        else msg.textContent = error.message;
+        return;
+      }
+      if (!data.session) return (msg.textContent = "Desative 'Confirm email' no painel do Supabase.");
+      user = data.session.user;
+      $("auth-pass").value = "";
+      show("auth-modal", false);
+      openOnline();
+    }
+
+    // ---------- Biblioteca ----------
+    async function listDriveFiles() {
+      const files = [];
+      let pageToken = "";
+      do {
+        const params = new URLSearchParams({
+          q: `'${folderId()}' in parents and trashed = false`,
+          fields: "nextPageToken,files(id,name)",
+          pageSize: "1000",
+          supportsAllDrives: "true",
+          includeItemsFromAllDrives: "true",
+          key: CONFIG.GOOGLE_API_KEY
+        });
+        if (pageToken) params.set("pageToken", pageToken);
+        const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params}`);
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error?.message || res.status);
+        files.push(...json.files);
+        pageToken = json.nextPageToken || "";
+      } while (pageToken);
+      return files;
+    }
+
+    // Nome do arquivo: "Artista - Título.her" + capa "Artista - Título.jpg"
+    function buildSongs(files) {
+      const covers = new Map();
+      // Ignora maiúsculas, acentos, espaços/traços e extensão repetida (ex.: .her.jpg, .jpg.jpg)
+      const key = (name) => name.replace(/(\.(her|json|jpe?g|jfif|png|webp|gif))+$/i, "")
+        .normalize("NFD").replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
+      for (const f of files) {
+        if (/\.(jpe?g|jfif|png|webp|gif)$/i.test(f.name.trim())) covers.set(key(f.name.trim()), f.id);
+      }
+      return files
+        .filter((f) => /\.her$/i.test(f.name))
+        .map((f) => {
+          const base = f.name.replace(/\.her$/i, "");
+          const cut = base.indexOf(" - ");
+          return {
+            id: f.id,
+            artist: cut > 0 ? base.slice(0, cut) : "Desconhecido",
+            title: cut > 0 ? base.slice(cut + 3) : base,
+            coverId: covers.get(key(f.name)) || null
+          };
+        })
+        .sort((a, b) => a.title.localeCompare(b.title, "pt-BR"));
+    }
+
+    async function loadLibrary() {
+      $("online-status").textContent = "Carregando músicas...";
+      try {
+        const [files, scores] = await Promise.all([
+          listDriveFiles(),
+          sb.from("scores").select("song_id,score,accuracy,full_combo").eq("user_id", user.id)
+        ]);
+        songs = buildSongs(files);
+        bestScores = new Map((scores.data || []).map((s) => [s.song_id, s]));
+        renderSongs();
+        if (scores.error) $("online-status").textContent = `Placares indisponíveis: ${scores.error.message}`;
+      } catch (err) {
+        $("online-status").textContent = `Não consegui ler a pasta do Drive: ${err.message}`;
+      }
+    }
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function renderSongs() {
+      const q = $("online-search").value.trim().toLowerCase();
+      const list = songs.filter((s) => `${s.title} ${s.artist}`.toLowerCase().includes(q));
+      $("online-status").textContent = list.length ? "" : "Nenhuma música encontrada.";
+      const grid = $("song-grid");
+      grid.textContent = "";
+      for (const song of list) {
+        const card = el("div", "neon-card rounded-2xl p-2.5 flex flex-col gap-1");
+        const cover = el("div", "aspect-square rounded-xl overflow-hidden bg-gradient-to-br from-fuchsia-900 to-slate-900 flex items-center justify-center text-4xl", "♪");
+        if (song.coverId) {
+          const img = el("img", "w-full h-full object-cover");
+          img.alt = `Capa de ${song.title}`;
+          img.onload = () => { cover.textContent = ""; cover.appendChild(img); };
+          img.referrerPolicy = "strict-origin-when-cross-origin";
+          img.onerror = () => {
+            img.onerror = null; // tenta uma vez pela miniatura do Drive
+            img.referrerPolicy = "no-referrer";
+            img.src = `https://drive.google.com/thumbnail?id=${song.coverId}&sz=w500`;
+          };
+          img.src = driveMedia(song.coverId);
+        }
+        const best = bestScores.get(song.id);
+        const btn = el("button", "btn-arcade mt-1 py-2 rounded-xl font-black bg-emerald-500 text-slate-950", "▶ Jogar");
+        btn.onclick = () => prepareSong(song);
+        card.append(
+          cover,
+          el("div", "font-bold text-sm truncate", song.title),
+          el("div", "text-xs text-slate-400 truncate", song.artist),
+          el("div", "text-[11px] text-yellow-300", best ? `Recorde: ${Number(best.score).toLocaleString("pt-BR")}${best.full_combo ? " • FC" : ""}` : "Sem recorde"),
+          btn
+        );
+        grid.appendChild(card);
+      }
+    }
+
+    // Carrega a chart na memória (nada é salvo no aparelho) e pede um toque para iniciar
+    async function prepareSong(song) {
+      dsp.ensureContext();
+      pendingLoad?.abort.abort();
+      const load = (pendingLoad = { abort: new AbortController(), song, chart: null });
+      $("load-title").textContent = song.title;
+      $("load-status").textContent = "Carregando...";
+      show("btn-load-start", false);
+      show("load-modal", true);
+      try {
+        const res = await fetch(driveMedia(song.id), { signal: load.abort.signal });
+        if (!res.ok) throw new Error(`Drive respondeu ${res.status}`);
+        const buf = await readWithProgress(res, (l, t) => {
+          $("load-status").textContent = t ? `Carregando ${Math.round((l / t) * 100)}%` : `Carregando ${(l / 1e6).toFixed(1)} MB`;
+        });
+        const chart = JSON.parse(new TextDecoder().decode(buf));
+        if (chart.format !== "rhythme-her" || !Array.isArray(chart.notes) || !chart.audioBase64) {
+          throw new Error("Arquivo .her inválido ou sem áudio");
+        }
+        if (pendingLoad !== load) return;
+        load.chart = chart;
+        $("load-status").textContent = "Pronto!";
+        show("btn-load-start", true);
+      } catch (err) {
+        if (err.name !== "AbortError" && pendingLoad === load) $("load-status").textContent = err.message;
+      }
+    }
+
+    function startPending() {
+      const load = pendingLoad;
+      if (!load?.chart) return;
+      pendingLoad = null;
+      currentSong = load.song;
+      show("load-modal", false);
+      show("online-view", false);
+      startGameplay(load.chart);
+    }
+
+    // ---------- Placares ----------
+    async function saveOnlineScore(accuracy, fullCombo) {
+      const label = $("res-save");
+      label.textContent = "";
+      if (!currentSong || !user || !sb) return;
+      label.textContent = "Salvando placar...";
+      const { error } = await sb.rpc("submit_score", {
+        p_song_id: currentSong.id,
+        p_title: currentSong.title,
+        p_artist: currentSong.artist,
+        p_score: finalScore(),
+        p_accuracy: accuracy,
+        p_max_combo: maxCombo,
+        p_full_combo: fullCombo
+      });
+      label.textContent = error ? `Placar não salvo: ${error.message}` : "Placar salvo na sua conta ✓";
+    }
+
+    // ---------- Ranking global ----------
+    let rankMode = "general";
+    let rankRequest = 0;
+
+    function openRanking() {
+      const select = $("rank-song");
+      select.textContent = "";
+      for (const song of songs) select.add(new Option(`${song.title} — ${song.artist}`, song.id));
+      show("ranking-modal", true);
+      loadRanking("general");
+    }
+
+    async function loadRanking(mode) {
+      rankMode = mode;
+      const request = ++rankRequest; // ignora respostas antigas
+      const on = "btn-arcade py-2 rounded-xl font-bold bg-fuchsia-600 text-white";
+      const off = "btn-arcade py-2 rounded-xl font-bold bg-white/10 text-slate-300";
+      $("btn-rank-general").className = mode === "general" ? on : off;
+      $("btn-rank-song").className = mode === "song" ? on : off;
+      show("rank-song", mode === "song" && songs.length > 0);
+      const list = $("rank-list");
+      const status = $("rank-status");
+      list.textContent = "";
+      if (mode === "song" && !songs.length) return (status.textContent = "Nenhuma música na biblioteca.");
+      status.textContent = "Carregando...";
+      const { data, error } = mode === "general"
+        ? await sb.rpc("ranking_geral")
+        : await sb.rpc("ranking_musica", { p_song_id: $("rank-song").value });
+      if (request !== rankRequest) return;
+      if (error) return (status.textContent = `Ranking indisponível: ${error.message}`);
+      status.textContent = data.length
+        ? (mode === "general" ? "Soma do melhor placar em cada música" : "Melhor placar de cada jogador")
+        : "Ainda não há pontuações.";
+      for (const r of data) {
+        const row = el("div", `flex items-center gap-2 rounded-xl px-3 py-2 ${r.eh_voce ? "bg-yellow-500/25 border border-yellow-400/50" : "bg-white/5"}`);
+        const detail = mode === "general"
+          ? `${r.musicas} música(s)`
+          : `${Number(r.accuracy)}%${r.full_combo ? " • FC" : ""}`;
+        row.append(
+          el("span", "w-8 font-black text-fuchsia-300", ["🥇", "🥈", "🥉"][r.pos - 1] || `${r.pos}º`),
+          el("span", "flex-1 truncate font-bold", r.eh_voce ? `${r.username} (você)` : r.username),
+          el("span", "text-[11px] text-slate-400", detail),
+          el("span", "tabular-nums font-black text-yellow-300", Number(r.total).toLocaleString("pt-BR"))
+        );
+        list.appendChild(row);
+      }
+    }
+
+    $("btn-ranking").addEventListener("click", openRanking);
+    $("btn-rank-close").addEventListener("click", () => show("ranking-modal", false));
+    $("btn-rank-general").addEventListener("click", () => loadRanking("general"));
+    $("btn-rank-song").addEventListener("click", () => loadRanking("song"));
+    $("rank-song").addEventListener("change", () => loadRanking(rankMode));
+
+    // ---------- Pedidos de músicas ----------
+    async function loadRequests() {
+      const box = $("req-list");
+      box.textContent = "";
+      const { data } = await sb.from("song_requests").select("song,artist,status")
+        .eq("user_id", user.id).order("created_at", { ascending: false }).limit(10);
+      for (const r of data || []) box.appendChild(el("div", "bg-white/5 rounded-lg px-2 py-1", `${r.song} — ${r.artist} (${r.status})`));
+    }
+
+    $("btn-online").addEventListener("click", goOnline);
+    $("btn-online-back").addEventListener("click", returnToMenu);
+    $("btn-refresh").addEventListener("click", loadLibrary);
+    $("online-search").addEventListener("input", renderSongs);
+    $("btn-logout").addEventListener("click", async () => {
+      await sb.auth.signOut();
+      user = null;
+      currentSong = null;
+      returnToMenu();
+    });
+    $("auth-form").addEventListener("submit", (e) => { e.preventDefault(); authenticate(false); });
+    $("btn-signup").addEventListener("click", () => authenticate(true));
+    $("btn-auth-cancel").addEventListener("click", () => show("auth-modal", false));
+    $("btn-load-start").addEventListener("click", startPending);
+    $("btn-load-cancel").addEventListener("click", () => {
+      pendingLoad?.abort.abort();
+      pendingLoad = null;
+      show("load-modal", false);
+    });
+    $("btn-request").addEventListener("click", () => { show("request-modal", true); loadRequests(); });
+    $("btn-req-close").addEventListener("click", () => show("request-modal", false));
+    $("request-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const { error } = await sb.from("song_requests").insert({
+        song: $("req-song").value.trim(),
+        artist: $("req-artist").value.trim(),
+        note: $("req-note").value.trim()
+      });
+      if (error) return showToast(`Erro ao enviar: ${error.message}`, 4000);
+      $("request-form").reset();
+      showToast("Pedido enviado!");
+      loadRequests();
+    });
+
+    // =========================================================================
+    // PALETA DE LUZES, LETRA (.lrc) E ILUMINAÇÃO DE PALCO
+    // =========================================================================
+    const DEFAULT_PALETTE = { bass: "#c026d3", snare: "#22c55e", vocal: "#facc15", lyric: "#ffffff" };
+    const PALETTES = {
+      "Neon (padrão)": DEFAULT_PALETTE,
+      "Fogo": { bass: "#dc2626", snare: "#fb923c", vocal: "#fde047", lyric: "#fff7ed" },
+      "Gelo": { bass: "#1d4ed8", snare: "#22d3ee", vocal: "#e0f2fe", lyric: "#f0f9ff" },
+      "Tóxico": { bass: "#166534", snare: "#a3e635", vocal: "#d9f99d", lyric: "#f7fee7" },
+      "Sangue e osso": { bass: "#7f1d1d", snare: "#ef4444", vocal: "#e7e5e4", lyric: "#fafaf9" },
+      "Pôr do sol": { bass: "#7c3aed", snare: "#f43f5e", vocal: "#fb923c", lyric: "#ffedd5" }
+    };
+    const safeColor = (c, fallback) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : fallback);
+    const readPalette = (p) => Object.fromEntries(
+      Object.entries(DEFAULT_PALETTE).map(([k, v]) => [k, safeColor(p?.[k], v)])
+    );
+    const rgba = (hex, a) => {
+      const n = parseInt(hex.slice(1), 16);
+      return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${clamp(a, 0, 1)})`;
+    };
+
+    // ---------- Letra ----------
+    function parseLrc(text) {
+      const lines = [];
+      const shift = Number(text.match(/\[offset:\s*([+-]?\d+)\s*\]/i)?.[1]) || 0; // padrão LRC: + adianta
+      for (const raw of text.split(/\r?\n/)) {
+        const tags = [...raw.matchAll(/\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g)];
+        if (!tags.length) continue;
+        const words = raw.replace(/\[[^\]]*\]/g, "").replace(/<\d+:\d+(?:[.:]\d+)?>/g, "").trim();
+        for (const t of tags) {
+          const ms = Math.round(Number(t[1]) * 60000 + Number(t[2].replace(":", ".")) * 1000) - shift;
+          lines.push({ time: Math.max(0, ms), text: words.slice(0, 200) });
+        }
+      }
+      return lines.sort((a, b) => a.time - b.time);
+    }
+
+    // "Sorteio" fixo por verso: o mesmo verso cai sempre no mesmo lugar
+    const seeded = (n) => { const x = Math.sin(n * 91.7 + 13.1) * 43758.5453; return x - Math.floor(x); };
+
+    function layoutVerse(ctx, line, i, m) {
+      const key = `${m.w}x${m.h}`;
+      if (line.layout?.key === key) return line.layout;
+      const narrow = m.w < 640;
+      const size = Math.round(clamp(m.w * (narrow ? 0.085 : 0.06), 28, 64) * (0.85 + seeded(i + 1) * 0.4));
+      ctx.font = `900 ${size}px Impact, "Arial Black", system-ui, sans-serif`;
+      const maxW = m.w * (narrow ? 0.46 : 0.4);
+      const rows = [""];
+      for (const word of line.text.toUpperCase().split(/\s+/)) {
+        const last = rows.length - 1;
+        const next = rows[last] ? `${rows[last]} ${word}` : word;
+        if (rows[last] && ctx.measureText(next).width > maxW) rows.push(word);
+        else rows[last] = next;
+      }
+      const width = Math.max(...rows.map((r) => ctx.measureText(r).width));
+      // Alterna os lados e encosta na pista, que cobre parte das palavras
+      const side = i % 2 ? 1 : -1;
+      const reach = narrow ? 0.24 + seeded(i + 2) * 0.08 : 0.17 + seeded(i + 2) * 0.1;
+      const scale = Math.min(1, (m.w * 0.92) / width);
+      const half = (width * scale) / 2 + 10;
+      line.layout = {
+        key, rows, size, scale,
+        x: clamp(m.cx + side * m.w * reach, half, Math.max(half, m.w - half)),
+        y: m.h * (0.24 + seeded(i + 3) * (narrow ? 0.18 : 0.38)),
+        angle: (seeded(i + 4) - 0.5) * 0.3
+      };
+      return line.layout;
+    }
+
+    // O verso é desenhado uma única vez em uma imagem; depois só é reposicionado
+    function verseSprite(ctx, line, i, m, palette) {
+      const l = layoutVerse(ctx, line, i, m);
+      const tag = palette.lyric + palette.vocal;
+      if (l.sprite && l.tag === tag) return l;
+      const res = IS_MOBILE ? 1.25 : 1.5;
+      const font = `900 ${l.size}px Impact, "Arial Black", system-ui, sans-serif`;
+      ctx.font = font;
+      const w = Math.max(...l.rows.map((r) => ctx.measureText(r).width)) + l.size * 0.6;
+      const h = l.rows.length * l.size * 1.05 + l.size * 0.6;
+      const cv = document.createElement("canvas");
+      cv.width = Math.ceil(w * res);
+      cv.height = Math.ceil(h * res);
+      const g = cv.getContext("2d");
+      g.scale(res, res);
+      g.translate(w / 2, h / 2);
+      g.font = font;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.lineJoin = "round";
+      l.rows.forEach((row, r) => {
+        const y = (r - (l.rows.length - 1) / 2) * l.size * 1.05;
+        g.fillStyle = "rgba(0,0,0,0.65)";
+        g.fillText(row, l.size * 0.07, y + l.size * 0.09);
+        g.strokeStyle = rgba(palette.vocal, 0.3);
+        g.lineWidth = l.size * 0.16;
+        g.strokeText(row, 0, y);
+        g.fillStyle = palette.lyric;
+        g.fillText(row, 0, y);
+      });
+      Object.assign(l, { sprite: cv, tag, w, h });
+      return l;
+    }
+
+    function drawLyrics(ctx, m, palette) {
+      const lines = activeChart?.lyrics;
+      if (!Array.isArray(lines) || !lines.length) return;
+      const now = audioClock() * 1000 - settings.offsetMs;
+      let current = -1;
+      while (current + 1 < lines.length && lines[current + 1].time <= now) current++;
+      for (let i = Math.max(0, current - 1); i <= current; i++) {
+        const line = lines[i];
+        if (!line?.text) continue;
+        const age = now - line.time;
+        const end = Math.min(lines[i + 1] ? lines[i + 1].time - line.time : 6000, 8000);
+        const fadeIn = clamp(age / 160, 0, 1);
+        const fadeOut = age <= end ? 1 : 1 - (age - end) / 900;
+        const alpha = fadeIn * clamp(fadeOut, 0, 1) * (i === current ? 0.92 : 0.45);
+        if (alpha <= 0) continue;
+        const l = verseSprite(ctx, line, i, m, palette);
+        const k = l.scale * (1 + (1 - fadeIn) * 0.35 + dsp.kickPulse * 0.025);
+        ctx.save();
+        ctx.translate(l.x, l.y);
+        ctx.rotate(l.angle);
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(l.sprite, (-l.w * k) / 2, (-l.h * k) / 2, l.w * k, l.h * k);
+        ctx.restore();
+      }
+    }
+
+    // ---------- Luzes: camada de baixa resolução + bloom ----------
+    const bloomA = document.createElement("canvas");
+
+    function fitCanvas(cv, w, h) {
+      if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+      const g = cv.getContext("2d");
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, w, h);
+      return g;
+    }
+
+    // Facho volumétrico: cones sobrepostos (bordas suaves) que perdem força com a distância
+    function drawBeam(g, x, y, tx, ty, spread, color, power) {
+      if (power <= 0.01) return;
+      const dx = tx - x, dy = ty - y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len, ny = dx / len;
+      const grad = g.createLinearGradient(x, y, tx, ty);
+      grad.addColorStop(0, rgba(color, power));
+      grad.addColorStop(0.35, rgba(color, power * 0.45));
+      grad.addColorStop(1, rgba(color, 0));
+      g.fillStyle = grad;
+      for (const k of IS_MOBILE ? [1, 0.45] : [1, 0.62, 0.3]) {
+        g.beginPath();
+        g.moveTo(x + nx * 4 * k, y + ny * 4 * k);
+        g.lineTo(tx + nx * spread * k, ty + ny * spread * k);
+        g.lineTo(tx - nx * spread * k, ty - ny * spread * k);
+        g.lineTo(x - nx * 4 * k, y - ny * 4 * k);
+        g.closePath();
+        g.fill();
+      }
+      // lente do refletor
+      const r = 10 + power * 34;
+      const lens = g.createRadialGradient(x, y, 0, x, y, r);
+      lens.addColorStop(0, rgba("#ffffff", power * 1.6));
+      lens.addColorStop(0.3, rgba(color, power * 1.1));
+      lens.addColorStop(1, rgba(color, 0));
+      g.fillStyle = lens;
+      g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+
+    // Mancha de luz onde o facho bate no chão do palco
+    function drawPool(g, x, y, rx, color, power) {
+      if (power <= 0.01) return;
+      g.save();
+      g.translate(x, y);
+      g.scale(1, 0.28);
+      const grad = g.createRadialGradient(0, 0, 0, 0, 0, rx);
+      grad.addColorStop(0, rgba(color, power));
+      grad.addColorStop(1, rgba(color, 0));
+      g.fillStyle = grad;
+      g.fillRect(-rx, -rx, rx * 2, rx * 2);
+      g.restore();
+    }
+
+    const sceneCanvas = document.createElement("canvas");
+    const shadeCanvas = document.createElement("canvas");
+    let activePalette = DEFAULT_PALETTE;
+    let sceneFrame = 0;
+
+    // Sombras e vinheta: calculadas só quando a tela muda de tamanho
+    function buildShade(m) {
+      const k = 0.35;
+      const g = fitCanvas(shadeCanvas, Math.ceil((m.w + 48) * k), Math.ceil((m.h + 48) * k));
+      g.setTransform(k, 0, 0, k, 24 * k, 24 * k);
+      drawAmbientOcclusion(g, m);
+    }
+
+    function updateScene(m, songMs, palette) {
+      const low = settings.quality === "low";
+      const k = IS_MOBILE || low ? 0.22 : 0.34;
+      const w = Math.ceil((m.w + 48) * k), h = Math.ceil((m.h + 48) * k);
+      // No celular as luzes atualizam a 30 quadros; as notas seguem em 60
+      const skip = (IS_MOBILE || low) && sceneFrame++ % 2 === 1;
+      if (skip && sceneCanvas.width === w && sceneCanvas.height === h) return sceneCanvas;
+      const g = fitCanvas(sceneCanvas, w, h);
+      g.setTransform(k, 0, 0, k, 24 * k, 24 * k);
+      g.globalCompositeOperation = "source-over";
+      g.fillStyle = "#06040d";
+      g.fillRect(-24, -24, m.w + 48, m.h + 48);
+
+      const bassGlow = 0.06 + dsp.bassSmooth * 0.2 + dsp.kickPulse * 0.3;
+      const bg = g.createRadialGradient(m.cx, m.topY + 40, 20, m.cx, m.h * 0.45, Math.max(m.w, m.h) * 0.7);
+      bg.addColorStop(0, rgba(palette.bass, bassGlow));
+      bg.addColorStop(0.5, rgba(palette.bass, bassGlow * 0.4));
+      bg.addColorStop(1, "rgba(6, 4, 13, 0)");
+      g.fillStyle = bg;
+      g.fillRect(-24, -24, m.w + 48, m.h + 48);
+
+      g.globalCompositeOperation = "lighter";
+      drawStageLights(g, m, songMs, palette);
+
+      if (!low && !IS_MOBILE) {
+        // Bloom (só no computador): reduz a cena e soma de volta
+        const small = fitCanvas(bloomA, Math.max(1, w >> 3), Math.max(1, h >> 3));
+        small.drawImage(sceneCanvas, 0, 0, bloomA.width, bloomA.height);
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.globalAlpha = 0.28 + dsp.kickPulse * 0.22;
+        g.drawImage(bloomA, 0, 0, w, h);
+        g.globalAlpha = 1;
+      }
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalCompositeOperation = "source-over";
+      g.drawImage(shadeCanvas, 0, 0, w, h);
+      return sceneCanvas;
+    }
+
+    function drawStageLights(g, m, songMs, palette) {
+      const low = settings.quality === "low";
+      const t = songMs * 0.001;
+      const rig = m.h * 0.07;
+
+      // Refletores de fundo: pulsam no bumbo e no grave
+      const back = 0.07 + dsp.bassSmooth * 0.14 + dsp.kickPulse * 0.38;
+      const count = low || IS_MOBILE ? 2 : 4;
+      for (let i = 0; i < count; i++) {
+        const x = m.w * (0.14 + (0.72 * i) / (count - 1));
+        const sway = Math.sin(t * 0.9 + i * 1.7) * m.w * 0.16;
+        drawBeam(g, x, rig, x + sway, m.h * 0.82, m.w * 0.07, palette.bass, back);
+        drawPool(g, x + sway, m.h * 0.82, m.w * 0.13, palette.bass, back * 0.7);
+      }
+
+      // Holofotes móveis laterais: seguem a voz
+      const voice = clamp(0.04 + dsp.vocalSmooth * 0.48, 0, 0.5);
+      for (const side of [-1, 1]) {
+        const x = m.cx + side * m.w * 0.46;
+        const tx = m.cx + side * m.w * 0.2 - side * Math.sin(t * 1.7) * m.w * 0.24;
+        const ty = m.h * (0.66 + Math.cos(t * 1.1 + side) * 0.08);
+        drawBeam(g, x, rig * 1.8, tx, ty, m.w * 0.09 + 20, palette.vocal, voice);
+        drawPool(g, tx, ty, m.w * 0.16 + 30, palette.vocal, voice * 0.75);
+      }
+
+      // Caixa: clarão e lasers
+      if (dsp.snarePulse > 0.08) {
+        const a = dsp.snarePulse;
+        const flash = g.createRadialGradient(m.cx, m.topY, 0, m.cx, m.topY, Math.max(m.w, m.h) * 0.75);
+        flash.addColorStop(0, rgba(palette.snare, a * 0.42));
+        flash.addColorStop(1, rgba(palette.snare, 0));
+        g.fillStyle = flash;
+        g.fillRect(0, 0, m.w, m.h);
+        g.strokeStyle = rgba(palette.snare, a * 0.9);
+        g.lineWidth = low ? 5 : 4;
+        g.beginPath();
+        const fan = low ? 2 : 4;
+        for (let i = 1; i <= fan; i++) {
+          const y = m.h * (0.12 + i * 0.11 + (1 - a) * 0.08);
+          g.moveTo(m.cx, m.topY);
+          g.lineTo(0, y);
+          g.moveTo(m.cx, m.topY);
+          g.lineTo(m.w, y);
+        }
+        g.stroke();
+      }
+    }
+
+    // Oclusão de ambiente: cantos escuros e sombra onde a pista encontra o palco
+    function drawAmbientOcclusion(ctx, m) {
+      const vignette = ctx.createRadialGradient(m.cx, m.h * 0.48, Math.min(m.w, m.h) * 0.35, m.cx, m.h * 0.48, Math.max(m.w, m.h) * 0.75);
+      vignette.addColorStop(0, "rgba(0,0,0,0)");
+      vignette.addColorStop(1, "rgba(0,0,0,0.68)");
+      ctx.fillStyle = vignette;
+      ctx.fillRect(-30, -30, m.w + 60, m.h + 60);
+      ctx.fillStyle = "rgba(0,0,0,0.13)";
+      for (let i = 1; i <= 5; i++) {
+        const top = i * 3, bottom = i * 9;
+        ctx.beginPath();
+        ctx.moveTo(m.cx - m.topW * 0.5 - top, m.topY - i);
+        ctx.lineTo(m.cx + m.topW * 0.5 + top, m.topY - i);
+        ctx.lineTo(m.cx + m.bottomW * 0.5 + bottom, m.h);
+        ctx.lineTo(m.cx - m.bottomW * 0.5 - bottom, m.h);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // ---------- Editor: paleta e letra ----------
+    let edLyrics = [];
+
+    function edSetPalette(p) {
+      const palette = readPalette(p);
+      for (const key of Object.keys(DEFAULT_PALETTE)) $(`ed-color-${key}`).value = palette[key];
+      const match = Object.keys(PALETTES).find((name) => Object.keys(palette).every((k) => PALETTES[name][k] === palette[k]));
+      $("ed-palette").value = match || "";
+    }
+    const edGetPalette = () => readPalette(Object.fromEntries(
+      Object.keys(DEFAULT_PALETTE).map((k) => [k, $(`ed-color-${k}`).value])
+    ));
+    function edSetLyrics(lines) {
+      edLyrics = Array.isArray(lines)
+        ? lines.filter((l) => Number.isFinite(l?.time) && typeof l.text === "string")
+        : [];
+      const verses = edLyrics.filter((l) => l.text).length;
+      $("ed-lrc-status").textContent = verses ? `${verses} versos vinculados` : "Sem letra";
+    }
+
+    for (const name of Object.keys(PALETTES)) $("ed-palette").add(new Option(name, name));
+    $("ed-palette").add(new Option("Personalizada", ""));
+    $("ed-palette").addEventListener("change", (e) => { if (PALETTES[e.target.value]) edSetPalette(PALETTES[e.target.value]); });
+    for (const key of Object.keys(DEFAULT_PALETTE)) {
+      $(`ed-color-${key}`).addEventListener("input", () => edSetPalette(edGetPalette()));
+    }
+    $("btn-ed-lrc").addEventListener("click", () => $("ed-lrc-input").click());
+    $("ed-lrc-input").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      const bytes = await file.arrayBuffer();
+      let text;
+      try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+      catch { text = new TextDecoder("windows-1252").decode(bytes); } // acentos salvos em ANSI
+      const lines = parseLrc(text);
+      if (!lines.some((l) => l.text)) return showToast("Nenhum verso com tempo [mm:ss.xx] no arquivo.");
+      edSetLyrics(lines);
+      showToast("Letra vinculada! Ela vai dentro do .her.");
+    });
+    $("btn-ed-lrc-clear").addEventListener("click", () => edSetLyrics([]));
+    edSetPalette(DEFAULT_PALETTE);
+
+    // Inicialização
+    initSprites();
+    applyKeyLabelsToUI();
+  })();
+  </script>
+</body>
+</html>
