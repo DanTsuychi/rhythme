@@ -459,6 +459,8 @@
         <option value="4">Snap: 1/4</option>
         <option value="8" selected>Snap: 1/8</option>
         <option value="16">Snap: 1/16</option>
+        <option value="32">Snap: 1/32</option>
+        <option value="64">Snap: 1/64</option>
       </select>
 
       <label class="flex items-center gap-1 cursor-pointer bg-white/5 px-2 py-1 rounded-lg">
@@ -469,6 +471,8 @@
         <input id="ed-special-mode" type="checkbox" class="accent-yellow-400" /><span>★ Nota Especial</span>
       </label>
 
+      <button id="btn-ed-select" class="btn-arcade px-3 py-1.5 rounded-xl bg-white/10 border border-white/20 font-bold" title="Tecla V">⬚ Seleção (V)</button>
+
       <div class="flex items-center gap-1 ml-auto">
         <button id="btn-ed-undo" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20" title="Desfazer (Ctrl+Z)">↶</button>
         <button id="btn-ed-redo" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20" title="Refazer (Ctrl+Y)">↷</button>
@@ -476,6 +480,18 @@
         <button id="btn-ed-delete" class="px-2 py-1 rounded-lg bg-rose-500/20 text-rose-200 border border-rose-400/30" title="Excluir nota selecionada (Delete)">🗑</button>
         <button id="btn-ed-clear" class="btn-arcade px-2.5 py-1 rounded-lg bg-rose-700/80 hover:bg-rose-600 text-white font-bold">Limpar toda a chart</button>
       </div>
+    </div>
+
+    <!-- Ferramenta de seleção -->
+    <div id="ed-sel-bar" class="hidden-view shrink-0 bg-[#102033] border-b border-cyan-400/30 px-3 py-1.5 flex flex-wrap items-center gap-2 text-xs">
+      <span id="ed-sel-count" class="text-cyan-200 font-bold min-w-[92px]">0 selecionadas</span>
+      <button id="btn-sel-all" class="px-2.5 py-1 rounded-lg bg-white/10 font-bold" title="Ctrl+A">Tudo</button>
+      <button id="btn-sel-copy" class="px-2.5 py-1 rounded-lg bg-white/10 font-bold" title="Ctrl+C">Copiar</button>
+      <button id="btn-sel-paste" class="px-2.5 py-1 rounded-lg bg-white/10 font-bold" title="Ctrl+V: cola na linha amarela">Colar</button>
+      <button id="btn-sel-dup" class="px-2.5 py-1 rounded-lg bg-white/10 font-bold" title="Ctrl+D">Duplicar</button>
+      <button id="btn-sel-shorter" class="px-2.5 py-1 rounded-lg bg-white/10 font-bold" title="Tecla -">Duração −</button>
+      <button id="btn-sel-longer" class="px-2.5 py-1 rounded-lg bg-white/10 font-bold" title="Tecla +">Duração +</button>
+      <span class="text-slate-400">Arraste numa área vazia para selecionar; arraste a ponta de uma nota longa para esticar todas.</span>
     </div>
 
     <!-- Alinhamento do metrônomo/grade com o MP3 -->
@@ -500,7 +516,7 @@
 
     <!-- Timeline Canvas -->
     <div id="ed-canvas-wrap" title="Scroll ou setas ← →: 10 ms (com Shift: 100 ms)" class="flex-1 relative overflow-hidden bg-[#06040d]">
-      <canvas id="ed-canvas" class="block w-full h-full cursor-crosshair"></canvas>
+      <canvas id="ed-canvas" class="block w-full h-full cursor-crosshair" style="touch-action:none"></canvas>
     </div>
 
     <!-- Botões de gravação em tempo real (Desktop/Touch) -->
@@ -2076,7 +2092,9 @@
     let edNotes = [];
     let edUndoStack = [];
     let edRedoStack = [];
-    let edSelectedIdx = -1;
+    const edSel = new Set(); // notas selecionadas
+    let edSelectMode = false;
+    let edClipboard = [];
     let edDragging = null; // { mode: 'move'|'resize', idx, startX, startY, origTime, origDur }
     let edRecHolds = {}; // lane -> { startTime, special }
     let edRecActive = false;
@@ -2086,11 +2104,15 @@
     // Posição (ms) do 1º tempo da música dentro do áudio
     let edBeatOffset = 0;
     function setBeatOffset(value, moveNotes = $("ed-beat-move").checked) {
-      const next = Math.max(0, Math.round(Number(value) || 0));
+      const next = Math.round(Number(value) || 0); // pode ser negativo
       const delta = next - edBeatOffset;
       if (delta && moveNotes && edNotes.length) {
-        edPushUndo();
-        edNotes.forEach((n) => { n.time = Math.max(0, n.time + delta); });
+        if (edNotes.some((n) => n.time + delta < 0)) {
+          showToast("As notas não foram movidas: alguma ficaria antes do início da música.", 4000);
+        } else {
+          edPushUndo();
+          edNotes.forEach((n) => { n.time += delta; });
+        }
       }
       edBeatOffset = next;
       edLastBeat = -1;
@@ -2114,7 +2136,7 @@
       if (!edUndoStack.length) return;
       edRedoStack.push(JSON.stringify(edNotes));
       edNotes = JSON.parse(edUndoStack.pop());
-      edSelectedIdx = -1;
+      edSel.clear();
       edUpdateCount();
     }
 
@@ -2122,12 +2144,13 @@
       if (!edRedoStack.length) return;
       edUndoStack.push(JSON.stringify(edNotes));
       edNotes = JSON.parse(edRedoStack.pop());
-      edSelectedIdx = -1;
+      edSel.clear();
       edUpdateCount();
     }
 
     function edUpdateCount() {
       $("ed-notes-count").textContent = `${edNotes.length} notas`;
+      $("ed-sel-count").textContent = `${edSel.size} selecionada${edSel.size === 1 ? "" : "s"}`;
     }
 
     function edSnapTime(ms) {
@@ -2135,7 +2158,10 @@
       if (snap === 0) return Math.max(0, Math.round(ms));
       const bpm = Math.max(40, Number($("ed-bpm").value) || 120);
       const stepMs = (60000 / bpm) * (4 / snap);
-      return Math.max(0, Math.round(edBeatOffset + Math.round((ms - edBeatOffset) / stepMs) * stepMs));
+      let t = edBeatOffset + Math.round((ms - edBeatOffset) / stepMs) * stepMs;
+      // antes do início do áudio: usa a primeira linha da grade a partir de zero
+      if (t < 0) t += Math.ceil(-t / stepMs) * stepMs;
+      return Math.round(t);
     }
 
     let edBuffer = null;      // áudio decodificado, usado no "scrub"
@@ -2213,6 +2239,7 @@
         $("ed-audio-status").className = "text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30";
         edComputeWaveform(bytes.buffer);
       }
+      edSel.clear();
       edUpdateCount();
     }
 
@@ -2349,7 +2376,7 @@
         ectx.roundRect(x, y, nw, nh, 7);
         ectx.fill();
 
-        if (i === edSelectedIdx) {
+        if (edSel.has(n)) {
           ectx.strokeStyle = "#ffffff";
           ectx.lineWidth = 2.5;
           ectx.stroke();
@@ -2381,6 +2408,19 @@
         ectx.fillRect(x, 0, 2, 16);
         ectx.fillText(line.text, x + 5, 12, width);
       });
+
+      // Retângulo da seleção
+      if (edDragging?.mode === "box") {
+        const x0 = playheadX + (edDragging.t0 / 1000 - curSec) * pxPerSec;
+        const x1 = playheadX + (edDragging.t1 / 1000 - curSec) * pxPerSec;
+        const x = Math.min(x0, x1), y = Math.min(edDragging.y0, edDragging.y1);
+        const bw = Math.abs(x1 - x0), bh = Math.abs(edDragging.y1 - edDragging.y0);
+        ectx.fillStyle = "rgba(34, 211, 238, 0.15)";
+        ectx.strokeStyle = "#22d3ee";
+        ectx.lineWidth = 1.5;
+        ectx.fillRect(x, y, bw, bh);
+        ectx.strokeRect(x, y, bw, bh);
+      }
 
       // Playhead
       ectx.strokeStyle = "#facc15";
@@ -2452,71 +2492,216 @@
       edNudge((e.code === "ArrowRight" ? 1 : -1) * (e.shiftKey ? SCRUB_STEP_FAST : SCRUB_STEP));
     });
 
-    function edHitTest(mx, my) {
+    // Notas normais são estreitas: aceita uma folga em volta (maior na seleção e no dedo)
+    function edHitTest(mx, my, touch = false) {
       const w = edCanvas.clientWidth;
       const h = edCanvas.clientHeight;
       const laneH = h / 5;
       const pxPerSec = Number($("ed-zoom").value) || 180;
       const curSec = edAudio.currentTime || 0;
       const playheadX = w * 0.22;
+      const pad = touch ? 18 : edSelectMode ? 12 : 3;
+      const lane = Math.floor(my / laneH);
 
+      let best = null, bestScore = Infinity;
       for (let i = edNotes.length - 1; i >= 0; i--) {
         const n = edNotes[i];
+        if (n.lane !== lane) continue;
         const x = playheadX + (n.time / 1000 - curSec) * pxPerSec;
         const nw = Math.max(16, (n.duration / 1000) * pxPerSec);
-        const y = n.lane * laneH + laneH * 0.16;
-        const nh = laneH * 0.68;
-        if (mx >= x && mx <= x + nw && my >= y && my <= y + nh) {
-          return { idx: i, isTail: mx >= x + nw - 12 && nw > 18 };
+        const gap = Math.max(x - mx, mx - (x + nw), 0); // 0 = em cima da nota
+        if (gap > pad) continue;
+        // em cima > folga; entre vizinhas, a selecionada e depois a mais próxima
+        const score = gap * 1000 + (edSel.has(n) ? 0 : 500) + Math.abs(mx - (x + Math.min(nw, 16) / 2));
+        if (score < bestScore) {
+          bestScore = score;
+          best = { idx: i, isTail: n.duration > 0 && nw > 24 && mx >= x + nw - 12 };
         }
       }
-      return null;
+      return best;
     }
 
-    edCanvas.addEventListener("pointerdown", (e) => {
-      const rect = edCanvas.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
-      const hit = edHitTest(mx, my);
-      if (hit) {
-        edSelectedIdx = hit.idx;
-        const n = edNotes[hit.idx];
-        edPushUndo();
-        edDragging = { mode: hit.isTail ? "resize" : "move", idx: hit.idx, startX: mx, origTime: n.time, origDur: n.duration };
-      } else {
-        // Criar nova nota em área vazia
-        const w = edCanvas.clientWidth;
-        const laneH = edCanvas.clientHeight / 5;
-        const pxPerSec = Number($("ed-zoom").value) || 180;
-        const curSec = edAudio.currentTime || 0;
-        const playheadX = w * 0.22;
-        const tMs = edSnapTime((curSec + (mx - playheadX) / pxPerSec) * 1000);
-        const lane = clamp(Math.floor(my / laneH), 0, 4);
-        edPushUndo();
-        edNotes.push({ time: tMs, lane, duration: 0, special: $("ed-special-mode").checked });
-        edSelectedIdx = edNotes.length - 1;
-        edUpdateCount();
-      }
-    });
-
-    edCanvas.addEventListener("pointermove", (e) => {
-      if (!edDragging) return;
+    function edPointer(e) {
       const rect = edCanvas.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
       const pxPerSec = Number($("ed-zoom").value) || 180;
-      const dxMs = ((mx - edDragging.startX) / pxPerSec) * 1000;
-      const n = edNotes[edDragging.idx];
-      if (!n) return;
-      if (edDragging.mode === "move") {
-        n.time = edSnapTime(edDragging.origTime + dxMs);
-        n.lane = clamp(Math.floor(my / (edCanvas.clientHeight / 5)), 0, 4);
+      const ms = ((edAudio.currentTime || 0) + (mx - edCanvas.clientWidth * 0.22) / pxPerSec) * 1000;
+      const lane = clamp(Math.floor(my / (edCanvas.clientHeight / 5)), 0, 4);
+      return { mx, my, ms, lane, pxPerSec };
+    }
+
+    edCanvas.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      const pt = edPointer(e);
+      const hit = edHitTest(pt.mx, pt.my, e.pointerType === "touch");
+      const add = e.shiftKey || e.ctrlKey || e.metaKey;
+      edCanvas.setPointerCapture?.(e.pointerId);
+
+      if (hit) {
+        const note = edNotes[hit.idx];
+        // Shift/Ctrl numa já selecionada tira da seleção; numa nova, soma e já pode arrastar
+        if (add && edSel.has(note)) {
+          edSel.delete(note);
+          return edUpdateCount();
+        }
+        if (!add && !edSel.has(note)) edSel.clear();
+        edSel.add(note);
+        edDragging = {
+          mode: hit.isTail ? "resize" : "move",
+          anchor: note,
+          startMs: pt.ms,
+          changed: false,
+          items: [...edSel].map((n) => ({ n, time: n.time, lane: n.lane, duration: n.duration }))
+        };
+      } else if (edSelectMode) {
+        if (!add) edSel.clear();
+        edDragging = { mode: "box", t0: pt.ms, t1: pt.ms, y0: pt.my, y1: pt.my, base: new Set(edSel) };
       } else {
-        n.duration = Math.max(0, Math.round(edDragging.origDur + dxMs));
+        // Criar nova nota em área vazia
+        const note = { time: edSnapTime(pt.ms), lane: pt.lane, duration: 0, special: $("ed-special-mode").checked };
+        edPushUndo();
+        edNotes.push(note);
+        edSel.clear();
+        edSel.add(note);
       }
+      edUpdateCount();
     });
 
-    window.addEventListener("pointerup", () => { edDragging = null; });
+    edCanvas.addEventListener("pointermove", (e) => {
+      const d = edDragging;
+      if (!d) return;
+      const pt = edPointer(e);
+
+      if (d.mode === "box") {
+        d.t1 = pt.ms;
+        d.y1 = pt.my;
+        const laneH = edCanvas.clientHeight / 5;
+        const from = Math.min(d.t0, d.t1), to = Math.max(d.t0, d.t1);
+        const top = Math.min(d.y0, d.y1), bottom = Math.max(d.y0, d.y1);
+        const minWidth = (14 / pt.pxPerSec) * 1000;
+        edSel.clear();
+        d.base.forEach((n) => edSel.add(n));
+        edNotes.forEach((n) => {
+          const inTime = n.time <= to && n.time + Math.max(n.duration, minWidth) >= from;
+          const inLane = (n.lane + 0.84) * laneH >= top && (n.lane + 0.16) * laneH <= bottom;
+          if (inTime && inLane) edSel.add(n);
+        });
+        return edUpdateCount();
+      }
+
+      const dx = pt.ms - d.startMs;
+      const a = d.items.find((i) => i.n === d.anchor);
+      let dt = 0, dl = 0, dd = 0;
+      if (d.mode === "move") {
+        if (Math.abs(dx) * pt.pxPerSec > 3000) { // mais de 3 px: é arrasto, não clique
+          dt = edSnapTime(a.time + dx) - a.time;
+          dt = Math.max(dt, -Math.min(...d.items.map((i) => i.time)));
+        }
+        dl = clamp(pt.lane - a.lane, -Math.min(...d.items.map((i) => i.lane)), 4 - Math.max(...d.items.map((i) => i.lane)));
+      } else {
+        dd = Math.round(dx);
+      }
+      if (!d.changed) {
+        if (!dt && !dl && !dd) return;
+        d.changed = true;
+        edPushUndo(); // antes da primeira alteração
+      }
+      d.items.forEach((i) => {
+        i.n.time = i.time + dt;
+        i.n.lane = i.lane + dl;
+        // esticar vale para todas as notas longas selecionadas
+        if (d.mode === "resize" && (i.n === d.anchor || i.duration > 0)) i.n.duration = Math.max(0, i.duration + dd);
+      });
+    });
+
+    const edEndDrag = () => { edDragging = null; };
+    window.addEventListener("pointerup", edEndDrag);
+    window.addEventListener("pointercancel", edEndDrag);
+
+    // ---------- Ferramenta de seleção ----------
+    function edStepMs() {
+      const bpm = Math.max(40, Number($("ed-bpm").value) || 120);
+      return (60000 / bpm) * (4 / (Number($("ed-snap").value) || 16));
+    }
+    function edToggleSelectMode() {
+      edSelectMode = !edSelectMode;
+      $("ed-sel-bar").classList.toggle("hidden-view", !edSelectMode);
+      $("btn-ed-select").classList.toggle("bg-cyan-500", edSelectMode);
+      $("btn-ed-select").classList.toggle("text-slate-950", edSelectMode);
+      $("btn-ed-select").classList.toggle("bg-white/10", !edSelectMode);
+      edCanvas.style.cursor = edSelectMode ? "default" : "";
+      if (!edSelectMode) edSel.clear();
+      edUpdateCount();
+      resizeEditorCanvas();
+    }
+    function edSelectAll() {
+      edNotes.forEach((n) => edSel.add(n));
+      edUpdateCount();
+    }
+    function edCopy() {
+      if (!edSel.size) return showToast("Selecione pelo menos uma nota.");
+      const first = Math.min(...[...edSel].map((n) => n.time));
+      edClipboard = [...edSel].map((n) => ({ ...n, time: n.time - first }));
+      showToast(`${edClipboard.length} nota(s) copiada(s).`);
+    }
+    // Insere as notas a partir de "start"; não empilha em cima de nota que já existe
+    function edInsert(list, start) {
+      const fresh = list
+        .map((n) => ({ ...n, time: Math.round(start + n.time) }))
+        .filter((n) => !edNotes.some((o) => o.lane === n.lane && Math.abs(o.time - n.time) < 10));
+      const skipped = list.length - fresh.length;
+      if (fresh.length) {
+        edPushUndo();
+        edNotes.push(...fresh);
+        edSel.clear();
+        fresh.forEach((n) => edSel.add(n));
+        edUpdateCount();
+      }
+      if (skipped) showToast(`${skipped} nota(s) ignorada(s): já existe nota no mesmo lugar.`);
+    }
+    function edPaste() {
+      if (!edClipboard.length) return showToast("Copie algumas notas primeiro.");
+      edInsert(edClipboard, edSnapTime((edAudio.currentTime || 0) * 1000));
+    }
+    // Duplica logo depois do trecho selecionado, alinhado à grade
+    function edDuplicate() {
+      if (!edSel.size) return showToast("Selecione pelo menos uma nota.");
+      const notes = [...edSel];
+      const first = Math.min(...notes.map((n) => n.time));
+      const span = Math.max(...notes.map((n) => n.time + n.duration)) - first;
+      const step = edStepMs();
+      const shift = (Math.floor((span + 1) / step) + 1) * step;
+      edInsert(notes.map((n) => ({ ...n, time: n.time - first })), first + shift);
+    }
+    // Aumenta/diminui um passo da grade. Sem nenhuma longa na seleção, "+" cria caudas
+    function edStretch(direction) {
+      if (!edSel.size) return showToast("Selecione pelo menos uma nota.");
+      const long = [...edSel].filter((n) => n.duration > 0);
+      const targets = long.length ? long : direction > 0 ? [...edSel] : [];
+      if (!targets.length) return;
+      edPushUndo();
+      const step = edStepMs();
+      targets.forEach((n) => {
+        const next = Math.round(n.duration + direction * step);
+        n.duration = next < 2 ? 0 : next;
+      });
+    }
+    function edDeleteSelected() {
+      if (!edSel.size) return;
+      edPushUndo();
+      edNotes = edNotes.filter((n) => !edSel.has(n));
+      edSel.clear();
+      edUpdateCount();
+    }
+    $("btn-ed-select").addEventListener("click", edToggleSelectMode);
+    $("btn-sel-all").addEventListener("click", edSelectAll);
+    $("btn-sel-copy").addEventListener("click", edCopy);
+    $("btn-sel-paste").addEventListener("click", edPaste);
+    $("btn-sel-dup").addEventListener("click", edDuplicate);
+    $("btn-sel-shorter").addEventListener("click", () => edStretch(-1));
+    $("btn-sel-longer").addEventListener("click", () => edStretch(1));
+
     edCanvas.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       const rect = edCanvas.getBoundingClientRect();
@@ -2672,25 +2857,18 @@
     $("btn-ed-undo").addEventListener("click", edUndo);
     $("btn-ed-redo").addEventListener("click", edRedo);
     $("btn-ed-toggle-star").addEventListener("click", () => {
-      if (edSelectedIdx >= 0 && edNotes[edSelectedIdx]) {
-        edPushUndo();
-        edNotes[edSelectedIdx].special = !edNotes[edSelectedIdx].special;
-      }
+      if (!edSel.size) return;
+      edPushUndo();
+      const star = [...edSel].some((n) => !n.special);
+      edSel.forEach((n) => { n.special = star; });
     });
-    $("btn-ed-delete").addEventListener("click", () => {
-      if (edSelectedIdx >= 0) {
-        edPushUndo();
-        edNotes.splice(edSelectedIdx, 1);
-        edSelectedIdx = -1;
-        edUpdateCount();
-      }
-    });
+    $("btn-ed-delete").addEventListener("click", edDeleteSelected);
     $("btn-ed-clear").addEventListener("click", () => {
       if (edNotes.length === 0) return;
       if (confirm("Deseja realmente limpar TODA a chart e recomeçar do zero?")) {
         edPushUndo();
         edNotes = [];
-        edSelectedIdx = -1;
+        edSel.clear();
         edUpdateCount();
         showToast("Chart limpa!");
       }
@@ -2787,7 +2965,9 @@
     window.addEventListener("keydown", (e) => {
       if (e.repeat) return;
       const tag = (e.target && e.target.tagName) || "";
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      // no editor, caixas de marcar e barras deslizantes não bloqueiam os atalhos
+      const passive = gameState === "editor" && ["checkbox", "range"].includes(e.target?.type);
+      if ((tag === "INPUT" && !passive) || tag === "TEXTAREA" || tag === "SELECT") return;
 
       if (gameState === "playing") {
         if (e.code === "Escape" || e.code === "KeyP") return pauseGame();
@@ -2797,14 +2977,16 @@
       } else if (gameState === "paused") {
         if (e.code === "Escape" || e.code === "KeyP") resumeGame();
       } else if (gameState === "editor") {
-        if (e.ctrlKey && e.code === "KeyZ") { e.preventDefault(); return edUndo(); }
-        if (e.ctrlKey && e.code === "KeyY") { e.preventDefault(); return edRedo(); }
-        if (e.code === "Delete" && edSelectedIdx >= 0) {
-          edPushUndo();
-          edNotes.splice(edSelectedIdx, 1);
-          edSelectedIdx = -1;
-          edUpdateCount();
+        if (e.ctrlKey || e.metaKey) {
+          const action = { KeyZ: edUndo, KeyY: edRedo, KeyA: edSelectAll, KeyC: edCopy, KeyV: edPaste, KeyD: edDuplicate }[e.code];
+          if (action) { e.preventDefault(); action(); }
+          return;
         }
+        if (e.code === "Delete" || e.code === "Backspace") { e.preventDefault(); return edDeleteSelected(); }
+        if (e.code === "Escape") { edSel.clear(); return edUpdateCount(); }
+        if (e.key === "+" || e.key === "=") return edStretch(1);
+        if (e.key === "-") return edStretch(-1);
+        if (e.code === "KeyV" && !settings.keys.includes("KeyV")) return edToggleSelectMode();
         const lane = settings.keys.indexOf(e.code);
         if (lane >= 0) edRecLaneDown(lane);
         else if (e.code === "KeyM") $("btn-beat-mark").click();
