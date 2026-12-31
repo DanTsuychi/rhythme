@@ -8,8 +8,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Rhythmé" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
-  <link rel="icon" type="image/png" href="assets/logo.png" />
-  <link rel="apple-touch-icon" href="assets/logo.png" />
+  <link rel="icon" type="image/png" href="assets/ícone.png" />
+  <link rel="apple-touch-icon" href="assets/ícone.png" />
   <title>Rhythmé — Jogo de Ritmo & Editor .her</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -603,6 +603,10 @@
         <div class="pt-2 border-t border-white/10">
           <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-300 mb-1">Controle (Xbox, PlayStation, genéricos)</h3>
           <p id="pad-status" class="text-xs text-slate-400 mb-2"></p>
+          <label class="flex items-start gap-2 mb-2 text-xs cursor-pointer">
+            <input id="cfg-strum" type="checkbox" class="accent-cyan-400 w-4 h-4" />
+            <span class="text-slate-200"><b>Palhetada</b> (estilo Guitar Hero): segure os trastes e palhete para tocar a nota.</span>
+          </label>
           <div class="grid grid-cols-4 sm:grid-cols-7 gap-2" id="padbind-grid"></div>
           <div class="flex flex-wrap items-center justify-between gap-2 mt-2 text-xs">
             <button id="btn-reset-pad" class="text-cyan-300 hover:underline">Restaurar padrão do controle</button>
@@ -887,6 +891,7 @@
       offsetMs: 0,
       pads: {}, // mapeamento por modelo de controle (gamepad.id)
       padRumble: true,
+      padStrum: false, // palhetada no gamepad (estilo Guitar Hero)
       motionBlur: true,
       showDebug: false
     };
@@ -1502,6 +1507,31 @@
       let useElement = IS_IOS;
       let blob = null, url = null, ready = null, version = 0, request = 0;
       let offset = 0, finished = false, playing = false;
+      let lead = 0; // segundos de silêncio antes da música
+      const padStart = (c, decoded) => {
+        if (!lead) return decoded;
+        const skip = Math.round(lead * decoded.sampleRate);
+        const out = c.createBuffer(decoded.numberOfChannels, decoded.length + skip, decoded.sampleRate);
+        for (let i = 0; i < decoded.numberOfChannels; i++) out.getChannelData(i).set(decoded.getChannelData(i), skip);
+        return out;
+      };
+      // O player nativo só toca arquivo: monta um WAV de 16 bits já com o silêncio
+      const toWav = (b) => {
+        const ch = b.numberOfChannels, bytes = b.length * ch * 2;
+        const view = new DataView(new ArrayBuffer(44 + bytes));
+        const text = (at, s) => [...s].forEach((l, i) => view.setUint8(at + i, l.charCodeAt(0)));
+        text(0, "RIFF"); view.setUint32(4, 36 + bytes, true); text(8, "WAVEfmt ");
+        view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, ch, true);
+        view.setUint32(24, b.sampleRate, true); view.setUint32(28, b.sampleRate * ch * 2, true);
+        view.setUint16(32, ch * 2, true); view.setUint16(34, 16, true);
+        text(36, "data"); view.setUint32(40, bytes, true);
+        const pcm = new Int16Array(view.buffer, 44);
+        for (let c = 0; c < ch; c++) {
+          const data = b.getChannelData(c);
+          for (let i = 0; i < data.length; i++) pcm[i * ch + c] = Math.max(-1, Math.min(1, data[i])) * 32767;
+        }
+        return new Blob([view.buffer], { type: "audio/wav" });
+      };
       let buffer = null, node = null, output = null, startedAt = 0;
       const el = new Audio();
       el.preload = "auto";
@@ -1533,19 +1563,34 @@
         const mine = version;
         if (!blob) { ready = null; return; }
         if (useElement) {
-          ready = new Promise((resolve, reject) => {
+          const loaded = () => new Promise((resolve, reject) => {
             if (el.readyState >= 1) return resolve();
             el.addEventListener("loadedmetadata", () => resolve(), { once: true });
             el.addEventListener("error", () => reject(new Error("áudio inválido")), { once: true });
             setTimeout(resolve, 4000); // o iOS às vezes só carrega no play()
           });
+          if (!lead) ready = loaded();
+          else {
+            const decoder = new OfflineAudioContext(2, 1, 32000);
+            ready = blob.arrayBuffer()
+              .then((data) => new Promise((resolve, reject) => {
+                decoder.decodeAudioData(data, resolve, reject)?.catch(() => {});
+              }))
+              .then((decoded) => {
+                if (mine !== version) return;
+                URL.revokeObjectURL(url);
+                url = URL.createObjectURL(toWav(padStart(decoder, decoded)));
+                el.src = url;
+                return loaded();
+              });
+          }
         } else {
           const c = context();
           ready = blob.arrayBuffer()
             .then((data) => new Promise((resolve, reject) => {
               c.decodeAudioData(data, resolve, reject)?.catch(() => {});
             }))
-            .then((decoded) => { if (mine === version) buffer = decoded; });
+            .then((decoded) => { if (mine === version) buffer = padStart(c, decoded); });
         }
         ready.catch(() => {});
       }
@@ -1574,9 +1619,10 @@
           finished = false;
           if (url) el.currentTime = offset;
         },
-        load(newBlob) {
+        load(newBlob, leadSec = 0) {
           this.currentTime = 0;
           version++;
+          lead = leadSec;
           blob = newBlob;
           buffer = null;
           if (url) URL.revokeObjectURL(url);
@@ -1680,6 +1726,7 @@
     let specialActive = false;
     let stats = { perfect: 0, good: 0, ok: 0, miss: 0 };
     let lanesHeld = [false, false, false, false, false];
+    let overstrums = 0, strumGraceUntil = 0; // palhetadas em falso
     let laneFlash = [0, 0, 0, 0, 0];
     let shakeStrength = 0;
     let shakeX = 0;
@@ -1718,11 +1765,26 @@
       $("touch-special-btn").style.bottom = IS_MOBILE ? `${Math.round(metrics.h - metrics.hitY + 130)}px` : "";
     }
 
+    // "Começo extra" do editor: silêncio antes da música; notas, letra e grade andam junto
+    const leadInOf = (chart) => clamp(Number(chart?.leadInMs) || 0, 0, 10000);
+    function shiftChart(chart) {
+      const lead = leadInOf(chart);
+      if (!lead || chart.shifted) return chart;
+      const move = (item) => ({ ...item, time: (Number(item.time) || 0) + lead });
+      return {
+        ...chart,
+        shifted: true,
+        notes: (chart.notes || []).map(move),
+        lyrics: Array.isArray(chart.lyrics) ? chart.lyrics.map(move) : chart.lyrics,
+        beatOffsetMs: (Number(chart.beatOffsetMs) || 0) + lead
+      };
+    }
+
     function setActiveChart(chartObj) {
-      activeChart = chartObj;
+      activeChart = shiftChart(chartObj);
       gameAudio.load(chartObj.audioBase64
         ? new Blob([base64ToUint8ArrayChunked(chartObj.audioBase64)], { type: chartObj.audioMime || "audio/mpeg" })
-        : null);
+        : null, leadInOf(chartObj) / 1000);
     }
 
     function startGameplay(chartObj, online = false) {
@@ -1766,6 +1828,8 @@
       specialActive = false;
       stats = { perfect: 0, good: 0, ok: 0, miss: 0 };
       lanesHeld.fill(false);
+      overstrums = 0;
+      strumGraceUntil = 0;
       laneFlash.fill(0);
       shakeStrength = 0;
       firedPopups.clear();
@@ -1962,6 +2026,7 @@
       if (!gameAudio.usesElement) gameAudio.unlock();
       // Notas já perdidas não reaparecem no trecho repetido; as acertadas também não
       notesRuntime.forEach((n) => { if (n.missed) n.gone = true; });
+      strumGraceUntil = gameAudio.currentTime;
       gameAudio.currentTime = Math.max(0, gameAudio.currentTime - RESUME_REWIND_S);
       clock = null;
       startCountdown(true);
@@ -2010,7 +2075,7 @@
       $("res-maxcombo").textContent = maxCombo;
       $("res-accuracy").textContent = `${acc}%`;
 
-      const isFC = stats.miss === 0 && notesRuntime.length > 0 && total >= notesRuntime.length;
+      const isFC = stats.miss === 0 && overstrums === 0 && notesRuntime.length > 0 && total >= notesRuntime.length;
       $("res-fc-banner").classList.toggle("hidden-view", !isFC);
       saveOnlineScore(acc, isFC);
       startFinaleGlitch(() => {
@@ -2172,7 +2237,7 @@
     function activateSpecialMode() {
       if (specialActive || specialEnergy < 50) return;
       specialActive = true;
-      mpLog([-1, 5, Math.round(getSongTimeMs())]);
+      mpLog([-1, 5, Math.round(getSongTimeMs() - leadInOf(activeChart))]);
       buzz([35, 60, 35, 60, 35]); // três choques rápidos
       shakeStrength = 22; // tremor forte ao ativar o modo especial
       showToast("★ MODO ESPECIAL ATIVADO! (2x Pontos)");
@@ -2201,6 +2266,35 @@
         if (n.time - nowMs > HIT_WINDOWS.ok) break;
       }
       if (best) registerHit(best, bestDiff);
+    }
+
+    // Palhetada: toca a nota (ou acorde) cujos trastes estão segurados, como no Guitar Hero.
+    // Nota solta aceita trastes mais baixos segurados; acorde exige os trastes exatos.
+    function handleStrum(held) {
+      const nowMs = getSongTimeMs();
+      held.forEach((down, lane) => {
+        lanesHeld[lane] = down;
+        if (down) laneFlash[lane] = 0.65;
+      });
+      const open = notesRuntime
+        .filter((n) => !n.hit && !n.missed && Math.abs(n.time - nowMs) <= HIT_WINDOWS.ok)
+        .sort((a, b) => Math.abs(a.time - nowMs) - Math.abs(b.time - nowMs));
+      const sustaining = new Set(notesRuntime.filter((n) => n.holding).map((n) => n.lane));
+      for (const note of open) {
+        const chord = open.filter((n) => Math.abs(n.time - note.time) <= 15);
+        const lanes = chord.map((n) => n.lane);
+        const fretsOk = lanes.every((l) => held[l]) && held.every((down, l) =>
+          !down || lanes.includes(l) || sustaining.has(l) || (lanes.length === 1 && l < lanes[0]));
+        if (fretsOk) return chord.forEach((n) => registerHit(n, Math.abs(n.time - nowMs)));
+      }
+      // Palhetada em falso quebra o combo. Fora do multiplayer, cujo placar é conferido nota a nota,
+      // e fora do trecho repetido depois da pausa.
+      if (mp.match || gameAudio.currentTime < strumGraceUntil) return;
+      overstrums++;
+      combo = 0;
+      mult = 1;
+      showJudgment("MISS");
+      updateHUD();
     }
 
     function handleLaneRelease(lane) {
@@ -2299,7 +2393,7 @@
         specialEnergy = Math.max(0, specialEnergy - dt * 11.5);
         if (specialEnergy <= 0) {
           specialActive = false;
-          mpLog([-1, 6, Math.round(getSongTimeMs())]);
+          mpLog([-1, 6, Math.round(getSongTimeMs() - leadInOf(activeChart))]);
           updateHUD();
         } else {
           setSpecialBar(Math.round(specialEnergy));
@@ -2896,6 +2990,7 @@
       renderKeybindGrid();
       padCapture = null;
       $("cfg-rumble").checked = settings.padRumble !== false;
+      $("cfg-strum").checked = Boolean(settings.padStrum);
       renderPadGrid();
       $("settings-modal").classList.remove("hidden-view");
       measureScreen();
@@ -2995,7 +3090,7 @@
     function applyStems(tSec, dt) {
       const r = stemRT;
       if (!r) return;
-      const frame = Math.floor(tSec * r.fps);
+      const frame = Math.floor((tSec - leadInOf(activeChart) / 1000) * r.fps);
       if (frame < r.last || frame - r.last > r.fps) r.last = frame - 1;
       r.k = Math.max(0, r.k - dt * 5.2);
       r.s = Math.max(0, r.s - dt * 6.5);
@@ -5245,11 +5340,11 @@ void main() {
     // Um comando pode ser: botão {t:"b",i}, eixo/gatilho {t:"a",i,r,d}
     // ou direcional "hat" de controle genérico {t:"h",i,v}
     // =========================================================================
-    const PAD_ACTIONS = ["P1", "P2", "P3", "P4", "P5", "★ ESP", "Pausa"];
-    const PAD_SPECIAL = 5, PAD_PAUSE = 6;
+    const PAD_ACTIONS = ["P1", "P2", "P3", "P4", "P5", "★ ESP", "Pausa", "Palhet. ↑", "Palhet. ↓"];
+    const PAD_SPECIAL = 5, PAD_PAUSE = 6, PAD_STRUM_UP = 7, PAD_STRUM_DOWN = 8;
     const btnBind = (i) => ({ t: "b", i });
     // Layout padrão: L2, L1, R1, R2, A/✕ nas pistas; Y/△ especial; Start/Options pausa
-    const PAD_DEFAULT = [6, 4, 5, 7, 0, 3, 9].map(btnBind);
+    const PAD_DEFAULT = [6, 4, 5, 7, 0, 3, 9, 12, 13].map(btnBind);
     let padCapture = null; // { action, base, until } enquanto espera o botão no remapeamento
     let activePadIndex = null; // último controle usado
     let padFocus = null;
@@ -5262,7 +5357,7 @@ void main() {
     const activePad = () => getPads().find((p) => p.index === activePadIndex) || getPads()[0] || null;
     const padBinds = (pad) => {
       const saved = pad && settings.pads?.[pad.id];
-      return Array.isArray(saved) && saved.length === PAD_ACTIONS.length ? saved : PAD_DEFAULT;
+      return Array.isArray(saved) && saved.length >= 7 ? PAD_DEFAULT.map((d, i) => saved[i] || d) : PAD_DEFAULT;
     };
 
     function padFamily(pad) {
@@ -5345,7 +5440,8 @@ void main() {
         const waiting = padCapture?.action === idx;
         const focus = btn.classList.contains("pad-focus") ? " pad-focus" : "";
         btn.className = "py-2 px-1 rounded-xl border text-xs font-black " +
-          (waiting ? "border-yellow-400 bg-yellow-500/30 text-yellow-200" : "border-cyan-400/30 bg-cyan-500/10 text-white") + focus;
+          (waiting ? "border-yellow-400 bg-yellow-500/30 text-yellow-200" : "border-cyan-400/30 bg-cyan-500/10 text-white") + focus +
+          (idx >= PAD_STRUM_UP && !settings.padStrum ? " hidden-view" : "");
         btn.innerHTML = `<div class="text-[10px] text-slate-400">${PAD_ACTIONS[idx]}</div><div>${waiting ? "..." : pad ? bindLabel(binds[idx], pad) : "—"}</div>`;
       });
     }
@@ -5360,6 +5456,13 @@ void main() {
       saveSettings();
       renderPadGrid();
     }
+
+    $("cfg-strum").addEventListener("change", (e) => {
+      settings.padStrum = e.target.checked;
+      padCapture = null;
+      saveSettings();
+      renderPadGrid();
+    });
 
     $("btn-reset-pad").addEventListener("click", () => {
       const pad = activePad();
@@ -5477,10 +5580,14 @@ void main() {
     }
 
     // ---------- Leitura ----------
-    function padAction(idx, down) {
+    function padAction(idx, down, state) {
       if (idx < 5) {
         if (!down) handleLaneRelease(idx);
-        else if (gameState === "playing") handleLanePress(idx);
+        else if (gameState !== "playing") return;
+        else if (settings.padStrum) lanesHeld[idx] = true; // só segura o traste
+        else handleLanePress(idx);
+      } else if (down && idx >= PAD_STRUM_UP) {
+        if (settings.padStrum && gameState === "playing") handleStrum(state.slice(0, 5));
       } else if (down) {
         if (idx === PAD_PAUSE) pauseGame(); // também vale no 3, 2, 1 da retomada
         else if (gameState === "playing") activateSpecialMode();
@@ -5523,7 +5630,7 @@ void main() {
       state.forEach((down, i) => {
         if (down === prev.state[i]) return;
         if (!down && i < 5) padAction(i, false); // soltar vale em qualquer tela
-        else if (down && playing) padAction(i, true);
+        else if (down && playing) padAction(i, true, state);
       });
       if (playing || wasPlaying !== gameState) return;
 
