@@ -230,6 +230,41 @@
       0% { translate: -6px 3px; } 25% { translate: 7px -4px; } 50% { translate: -4px -6px; } 75% { translate: 6px 5px; } 100% { translate: 0 0; }
     }
 
+    /* ===== Barra de especial vertical no celular (em pé e deitado) ===== */
+    #hud-special-bar { width: var(--sp, 0%); }
+    #hud-special.ready #hud-special-track { box-shadow: 0 0 14px #facc15; }
+    @media (pointer: coarse) {
+      #hud-special { top: 74px; left: auto; right: 6px; transform: none; }
+      #hud-special > div { flex-direction: column; padding: 8px 4px; gap: 6px; }
+      #hud-special-label { writing-mode: vertical-rl; }
+      #hud-special-track { position: relative; width: 14px; display: flex; flex-direction: column; justify-content: flex-end; }
+      #hud-special-track::after { content: ""; position: absolute; left: 0; right: 0; bottom: 50%; height: 2px; background: #fff; opacity: .7; }
+      #hud-special-bar { width: 100%; height: var(--sp, 0%); transition: height 75ms; background: linear-gradient(to top, #facc15, #fcd34d, #e879f9); }
+      #hud-special-pct { width: auto; text-align: center; font-size: 10px; }
+    }
+    @media (pointer: coarse) and (orientation: portrait) {
+      /* termina logo acima do botão de estrela */
+      #hud-special-track { height: max(90px, calc(100dvh - 490px)); }
+    }
+    @media (pointer: coarse) and (orientation: landscape) {
+      /* deitado: barra esticada por quase toda a lateral; o botão passa para a esquerda */
+      #hud-special { top: 62px; bottom: 8px; }
+      #hud-special > div { height: 100%; }
+      #hud-special-label { font-size: 0; }
+      #hud-special-label::before { content: "★"; font-size: 13px; writing-mode: horizontal-tb; }
+      #hud-special-track { flex: 1; height: auto; width: 18px; }
+      #touch-special-btn { left: 6px; right: auto; bottom: 90px !important; }
+    }
+
+    /* Rasgo na imagem durante a transição de glitch */
+    body.fx-tear > section:not(.hidden-view), body.fx-tear > [id$="-modal"]:not(.hidden-view) { animation: viewTear .16s steps(1, end) infinite; }
+    @keyframes viewTear {
+      0% { translate: 0 0; filter: none; }
+      25% { translate: -18px 2px; filter: hue-rotate(90deg) saturate(3); }
+      50% { translate: 14px -3px; filter: invert(.85); }
+      75% { translate: -6px 0; filter: hue-rotate(-120deg) contrast(2); }
+    }
+
     /* ===== Animações de clique e de troca de tela (curtas) ===== */
     .click-pop { animation: clickPop .26s cubic-bezier(.2, .9, .3, 1.4); }
     @keyframes clickPop {
@@ -398,11 +433,11 @@
     </div>
 
     <!-- BARRA DE MODO ESPECIAL (ESTRELA) -->
-    <div class="pointer-events-none fixed top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center">
+    <div id="hud-special" class="pointer-events-none fixed top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center">
       <div class="flex items-center gap-1.5 bg-black/55 border border-yellow-400/35 rounded-full px-3 py-1">
-        <span class="text-yellow-300 text-xs font-black tracking-wide">★ ESPECIAL</span>
-        <div class="w-24 sm:w-36 h-2.5 bg-white/10 rounded-full overflow-hidden">
-          <div id="hud-special-bar" class="h-full bg-gradient-to-r from-yellow-400 via-amber-300 to-fuchsia-400 w-0 transition-[width] duration-75"></div>
+        <span id="hud-special-label" class="text-yellow-300 text-xs font-black tracking-wide">★ ESPECIAL</span>
+        <div id="hud-special-track" class="w-24 sm:w-36 h-2.5 bg-white/10 rounded-full overflow-hidden">
+          <div id="hud-special-bar" class="h-full bg-gradient-to-r from-yellow-400 via-amber-300 to-fuchsia-400 transition-[width] duration-75"></div>
         </div>
         <span id="hud-special-pct" class="text-[11px] font-mono text-yellow-200 w-8 text-right">0%</span>
       </div>
@@ -503,6 +538,15 @@
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/10">
+          <label class="flex flex-col gap-1 text-xs sm:col-span-2">
+            <span class="font-bold text-slate-300">Visual do jogo</span>
+            <select id="cfg-mode" class="bg-slate-900 border border-white/20 rounded-xl px-3 py-2 text-white">
+              <option value="2d">2D (clássico, mais leve)</option>
+              <option value="3d">3D Cel Shade Cyberpunk (strobos a 100%)</option>
+            </select>
+            <span class="text-slate-400">O 3D usa mais bateria e tem luzes piscando com força.</span>
+          </label>
+
           <label class="flex flex-col gap-1 text-xs">
             <span class="font-bold text-slate-300">Qualidade Gráfica</span>
             <select id="cfg-quality" class="bg-slate-900 border border-white/20 rounded-xl px-3 py-2 text-white">
@@ -772,6 +816,9 @@
     </div>
   </div>
 
+  <!-- Transições (glitch do menu e pincelada) -->
+  <canvas id="fx-canvas" class="hidden-view fixed inset-0 w-full h-full z-[55]"></canvas>
+
   <!-- Toast discreto de avisos -->
   <div id="toast" class="hidden-view fixed bottom-20 left-1/2 -translate-x-1/2 z-[60] bg-slate-900/95 border border-fuchsia-400/50 text-white text-xs sm:text-sm font-semibold px-4 py-2 rounded-full shadow-xl pointer-events-none"></div>
 
@@ -821,6 +868,7 @@
       specialKey: "Space",
       quality: "high", // low | medium | high
       engine: "webgl", // webgl | canvas (motor das luzes do palco)
+      gfxMode: "2d", // 2d | 3d
       noteSpeed: 1.6,
       offsetMs: 0,
       motionBlur: true,
@@ -1461,6 +1509,7 @@
         node = null;
       }
       const nodePosition = () => offset + Math.max(0, context().currentTime - startedAt);
+      const latency = () => Math.min(context().outputLatency || context().baseLatency || 0, 0.25);
 
       function prepare() {
         const mine = version;
@@ -1496,9 +1545,7 @@
         get currentTime() {
           if (!playing) return offset;
           if (useElement) return el.currentTime;
-          const c = context();
-          const latency = Math.min(c.outputLatency || c.baseLatency || 0, 0.25);
-          return Math.max(0, Math.min(nodePosition() - latency, buffer.duration));
+          return Math.max(0, Math.min(nodePosition() - latency(), buffer.duration));
         },
         set currentTime(value) {
           request++;
@@ -1583,7 +1630,7 @@
         },
         pause() {
           request++;
-          if (playing) offset = useElement ? el.currentTime : Math.min(nodePosition(), buffer.duration);
+          if (playing) offset = useElement ? el.currentTime : clamp(nodePosition() - latency(), 0, buffer.duration);
           playing = false;
           el.pause();
           stopNode();
@@ -1710,7 +1757,7 @@
     }
 
     // 3, 2, 1... só começa depois que a música está pronta (no início e ao despausar)
-    async function startCountdown() {
+    async function startCountdown(resuming = false) {
       const token = ++countdownToken;
       gameState = "countdown";
       cancelAnimationFrame(rafId);
@@ -1728,8 +1775,34 @@
         showToast("Não consegui abrir o áudio desta música.", 4000);
         return returnToMenu();
       }
+      if (settings.gfxMode === "3d") await Promise.race([ensureThree(), new Promise((r) => setTimeout(r, 4000))]);
       if (token !== countdownToken || gameState !== "countdown") return;
-      introRock(token);
+      if (resuming) resumeCount(token);
+      else introRock(token);
+    }
+
+    // Ao despausar: 3, 2, 1 com as notas paradas na tela
+    function resumeCount(token) {
+      const label = $("countdown-num");
+      const t0 = performance.now();
+      let last = t0, shown = 0;
+      const loop = (now) => {
+        if (token !== countdownToken || gameState !== "countdown") return;
+        const dt = clamp((now - last) / 1000, 0.001, 0.05);
+        last = now;
+        const left = 3 - Math.floor(Math.max(0, now - t0) / 600);
+        if (left <= 0) return beginPlaying();
+        if (left !== shown) {
+          shown = left;
+          label.textContent = left;
+          label.classList.remove("rock-in");
+          void label.offsetWidth;
+          label.classList.add("rock-in");
+        }
+        renderGameScene(getSongTimeMs(), dt);
+        rafId = requestAnimationFrame(loop);
+      };
+      rafId = requestAnimationFrame(loop);
     }
 
     // "Let's ROCK!": o HUD treme por 1 s, os botões jorram faíscas e a frase fica 2 s na tela
@@ -1783,7 +1856,10 @@
       clock = null;
       watchTime = -1;
       gameState = "playing";
+      const token = countdownToken;
       gameAudio.play().catch(() => {
+        // Jogador já pausou ou saiu: ignora o erro atrasado
+        if (token !== countdownToken || gameState !== "playing") return;
         // Se o navegador bloquear, pausa sem cobrar penalidade
         gameState = "paused";
         $("pause-penalty").textContent = "Toque em Continuar para liberar o áudio.";
@@ -1799,6 +1875,7 @@
     function audioStalled() {
       gameState = "paused";
       gameAudio.pause();
+      releaseAllLanes();
       gameAudio.fallback();
       $("pause-penalty").textContent = "O áudio travou. Toque em Continuar (sem perder pontos).";
       $("pause-modal").classList.remove("hidden-view");
@@ -1808,6 +1885,7 @@
       if (gameState !== "playing") return;
       gameState = "paused";
       gameAudio.pause();
+      releaseAllLanes();
       pauseCount++;
       const cost = penaltyFor(pauseCount);
       penalty += cost;
@@ -1817,13 +1895,28 @@
       $("pause-modal").classList.remove("hidden-view");
     }
 
+    // Solta teclas, dedos e notas longas: nada fica "preso" depois da pausa
+    function releaseAllLanes() {
+      fingers.clear();
+      for (let lane = 0; lane < 5; lane++) handleLaneRelease(lane);
+    }
+
+    const RESUME_REWIND_S = 1.5; // a música volta um pouco para dar tempo de reagir
     function resumeGame() {
       if (gameState !== "paused") return;
       $("pause-modal").classList.add("hidden-view");
+      document.activeElement?.blur?.();
       keepFullscreen();
       gameAudio.unlock();
-      startCountdown();
+      // Notas já perdidas não reaparecem no trecho repetido; as acertadas também não
+      notesRuntime.forEach((n) => { if (n.missed) n.gone = true; });
+      gameAudio.currentTime = Math.max(0, gameAudio.currentTime - RESUME_REWIND_S);
+      clock = null;
+      startCountdown(true);
     }
+
+    // Trocou de aba ou de app: pausa, para a chart não correr sozinha
+    document.addEventListener("visibilitychange", () => { if (document.hidden) pauseGame(); });
 
     function returnToMenu() {
       cancelCountdown();
@@ -1902,7 +1995,8 @@
     }
     function setSpecialBar(pct) {
       const node = $("hud-special-bar");
-      if (node.style.width !== `${pct}%`) node.style.width = `${pct}%`;
+      if (node.style.getPropertyValue("--sp") !== `${pct}%`) node.style.setProperty("--sp", `${pct}%`);
+      $("hud-special").classList.toggle("ready", pct >= 50);
       setText("hud-special-pct", `${pct}%`);
     }
 
@@ -2218,6 +2312,11 @@
       ctx.drawImage(scene, -24, -24, m.w + 48, m.h + 48);
       drawLyrics(ctx, m, palette);
 
+      const frame3d = settings.gfxMode === "3d" ? render3D(m, songMs, palette) : null;
+      if (frame3d) {
+        ctx.drawImage(frame3d, 0, 0, m.w, m.h);
+        for (let lane = 0; lane < 5; lane++) laneFlash[lane] = Math.max(0, laneFlash[lane] - dt * 5);
+      } else {
       // 4) CORPO DA PISTA EM PERSPECTIVA 3D
       // A largura segue a mesma reta usada pelas notas (projectLanePoint) e continua até o
       // fim da tela: os botões da linha de acerto ficam sempre dentro da pista.
@@ -2344,7 +2443,7 @@
       const doStreak = settings.motionBlur && settings.quality !== "low" && !IS_MOBILE;
       for (let i = 0; i < notesRuntime.length; i++) {
         const n = notesRuntime[i];
-        if (n.hit && !n.holding) continue;
+        if ((n.hit && !n.holding) || n.gone) continue;
         const endTime = n.time + n.duration;
         if (endTime < songMs - 160) continue;
         if (n.time > songMs + approachMs) break;
@@ -2409,7 +2508,12 @@
         ctx.drawImage(sprite, pt.x - rw * 1.35, pt.y - rw * 0.95, rw * 2.7, rw * 2.1);
       }
 
+      } // fim do visual 2D
+      const INK = "#0b0614";
+      const TAU = Math.PI * 2;
+
       // 7) PARTÍCULAS (POOL FIXO)
+      ctx.lineJoin = "round";
       ctx.lineCap = "round";
       for (let i = 0; i < MAX_PARTICLES; i++) {
         const p = particles[i];
@@ -3133,10 +3237,10 @@
     // Pausa e Resultados
     $("btn-game-pause").addEventListener("click", pauseGame);
     $("btn-pause-resume").addEventListener("click", resumeGame);
-    $("btn-pause-restart").addEventListener("click", () => startGameplay(activeChart));
-    $("btn-pause-menu").addEventListener("click", leaveGame);
-    $("btn-res-replay").addEventListener("click", () => startGameplay(activeChart));
-    $("btn-res-menu").addEventListener("click", leaveGame);
+    $("btn-pause-restart").addEventListener("click", restartWithBrush);
+    $("btn-pause-menu").addEventListener("click", menuWithGlitch);
+    $("btn-res-replay").addEventListener("click", restartWithBrush);
+    $("btn-res-menu").addEventListener("click", menuWithGlitch);
 
     // Editor bindings
     $("btn-editor-back").addEventListener("click", () => { edAudio.pause(); returnToMenu(); });
@@ -3408,6 +3512,7 @@
     }, true);
 
     function openSettings() {
+      $("cfg-mode").value = settings.gfxMode === "3d" ? "3d" : "2d";
       $("cfg-quality").value = settings.quality;
       $("cfg-engine").value = settings.engine === "canvas" ? "canvas" : "webgl";
       $("cfg-speed").value = settings.noteSpeed;
@@ -3448,6 +3553,7 @@
     });
     $("btn-close-settings").addEventListener("click", () => { remappingTarget = null; $("settings-modal").classList.add("hidden-view"); });
     $("btn-save-settings").addEventListener("click", () => {
+      settings.gfxMode = $("cfg-mode").value;
       settings.quality = $("cfg-quality").value;
       settings.engine = $("cfg-engine").value;
       settings.noteSpeed = Number($("cfg-speed").value);
@@ -3464,6 +3570,10 @@
         $("hud-debug").classList.toggle("hidden-view", !settings.showDebug);
         renderGameScene(getSongTimeMs(), 0);
       }
+      if (settings.gfxMode === "3d") ensureThree().then((ok) => {
+        if (!ok) showToast("Não consegui carregar o 3D. Usando o visual 2D.", 3500);
+        else if (gameState === "paused") renderGameScene(getSongTimeMs(), 0);
+      });
     });
 
     window.addEventListener("resize", () => {
@@ -3753,12 +3863,12 @@
       show("menu-view", false);
       show("online-view", true);
       $("online-user").textContent = `👤 ${userName()}`;
-      loadLibrary();
+      return loadLibrary();
     }
 
     function leaveGame() {
-      if (currentSong && user) openOnline();
-      else returnToMenu();
+      if (currentSong && user) return openOnline();
+      returnToMenu();
     }
 
     // ---------- Login sem verificação de e-mail ----------
@@ -4311,10 +4421,11 @@
 
     function updateScene(m, songMs, palette) {
       const low = settings.quality === "low";
-      const k = IS_MOBILE || low ? 0.22 : 0.34;
+      const full = settings.gfxMode === "3d"; // 3D: luzes em resolução e quadros cheios
+      const k = full ? 1 : IS_MOBILE || low ? 0.22 : 0.34;
       const w = Math.ceil((m.w + 48) * k), h = Math.ceil((m.h + 48) * k);
       // No celular as luzes atualizam a 30 quadros; as notas seguem em 60
-      const skip = (IS_MOBILE || low) && sceneFrame++ % 2 === 1;
+      const skip = !full && (IS_MOBILE || low) && sceneFrame++ % 2 === 1;
       if (skip && sceneCanvas.width === w && sceneCanvas.height === h) return sceneCanvas;
       const g = fitCanvas(sceneCanvas, w, h);
       g.setTransform(k, 0, 0, k, 24 * k, 24 * k);
@@ -4355,7 +4466,7 @@
 
       // Refletores de fundo: pulsam no bumbo e no grave
       const back = 0.07 + dsp.bassSmooth * 0.14 + dsp.kickPulse * 0.38;
-      const count = low || IS_MOBILE ? 2 : 4;
+      const count = settings.gfxMode !== "3d" && (low || IS_MOBILE) ? 2 : 4;
       for (let i = 0; i < count; i++) {
         const x = m.w * (0.14 + (0.72 * i) / (count - 1));
         const sway = Math.sin(t * 0.9 + i * 1.7) * m.w * 0.16;
@@ -4657,7 +4768,8 @@ void main() {
       if (glx.state !== "ready") return null;
       const gl = glx.gl, u = glx.u;
       const low = settings.quality === "low";
-      const k = IS_MOBILE || low ? 0.3 : 0.5;
+      const full = settings.gfxMode === "3d";
+      const k = full ? 1 : IS_MOBILE || low ? 0.3 : 0.5;
       const w = Math.ceil((m.w + 48) * k), h = Math.ceil((m.h + 48) * k);
       if (glx.cv.width !== w || glx.cv.height !== h) { glx.cv.width = w; glx.cv.height = h; }
       gl.viewport(0, 0, w, h);
@@ -4671,8 +4783,8 @@ void main() {
       gl.uniform3fv(u.uColBass, hex3(palette.bass));
       gl.uniform3fv(u.uColSnare, hex3(palette.snare));
       gl.uniform3fv(u.uColVocal, hex3(palette.vocal));
-      gl.uniform1f(u.uBack, low || IS_MOBILE ? 2 : 4);
-      gl.uniform1f(u.uFan, low ? 2 : 4);
+      gl.uniform1f(u.uBack, !full && (low || IS_MOBILE) ? 2 : 4);
+      gl.uniform1f(u.uFan, !full && low ? 2 : 4);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       return glx.cv; // precisa ser copiado já, no mesmo quadro
     }
@@ -4684,8 +4796,8 @@ void main() {
     // =========================================================================
     const GLITCH_COLORS = ["#ff00aa", "#00f0ff", "#fcee0a", "#8b5cf6", "#39ff14"];
     const GLITCH_TINTS = ["#ff2bd6", "#00f0ff", "#fcee0a"];
-    const GLITCH_REVEAL_MS = 1050; // quando a tela de resultados aparece
-    const GLITCH_TOTAL_MS = 1700;
+    const GLITCH_REVEAL_MS = 1600; // quando a tela de resultados aparece
+    const GLITCH_TOTAL_MS = 2300;
     const glitchCanvas = $("glitch-canvas");
     const glitchCtx = glitchCanvas.getContext("2d");
     const glitchSnap = document.createElement("canvas");
@@ -4705,23 +4817,29 @@ void main() {
       const W = window.innerWidth, H = window.innerHeight;
       glitchCanvas.width = W;
       glitchCanvas.height = H;
-      // Cópias da última imagem do jogo (metade da resolução: barato e combina com o glitch)
+      // Cópias da imagem do jogo + HUD (metade da resolução: barato e combina com o glitch)
       const sw = Math.ceil(W / 2), sh = Math.ceil(H / 2);
       glitchSnap.width = sw;
       glitchSnap.height = sh;
-      glitchSnap.getContext("2d").drawImage(gameCanvas, 0, 0, sw, sh);
-      GLITCH_TINTS.forEach((color, i) => {
-        const cv = glitchTints[i];
-        cv.width = sw;
-        cv.height = sh;
-        const g = cv.getContext("2d");
-        g.drawImage(glitchSnap, 0, 0);
-        g.globalCompositeOperation = "lighter"; // dobra o brilho antes de tingir
-        g.drawImage(glitchSnap, 0, 0);
-        g.globalCompositeOperation = "multiply";
-        g.fillStyle = color;
-        g.fillRect(0, 0, sw, sh);
-      });
+      glitchTints.forEach((cv) => { cv.width = sw; cv.height = sh; });
+      const capture = () => {
+        const s2 = glitchSnap.getContext("2d");
+        s2.setTransform(1, 0, 0, 1, 0, 0);
+        s2.drawImage(gameCanvas, 0, 0, sw, sh);
+        drawHudInto(s2);
+        GLITCH_TINTS.forEach((color, i) => {
+          const t = glitchTints[i].getContext("2d");
+          t.globalCompositeOperation = "source-over";
+          t.drawImage(glitchSnap, 0, 0);
+          t.globalCompositeOperation = "lighter"; // dobra o brilho antes de tingir
+          t.drawImage(glitchSnap, 0, 0);
+          t.globalCompositeOperation = "multiply";
+          t.fillStyle = color;
+          t.fillRect(0, 0, sw, sh);
+        });
+      };
+      capture();
+      let capturedAt = performance.now();
 
       glitchCanvas.classList.remove("hidden-view");
       $("game-view").classList.add("fx-glitch");
@@ -4747,6 +4865,17 @@ void main() {
         g.globalCompositeOperation = "source-over";
         g.globalAlpha = 1;
         g.clearRect(0, 0, W, H);
+
+        // A pista continua tremendo por baixo; recaptura a imagem de tempos em tempos
+        if (!revealed && now - capturedAt > 90) {
+          capturedAt = now;
+          shakeX = (rnd() - 0.5) * 34 * k;
+          shakeY = (rnd() - 0.5) * 24 * k;
+          dsp.snarePulse = rnd() < 0.5 ? k : 0;
+          dsp.kickPulse = k;
+          renderGameScene(getSongTimeMs(), 0.03);
+          capture();
+        }
 
         // Estouro de cor na hora da troca de tela
         if (el > GLITCH_REVEAL_MS - 110 && el < GLITCH_REVEAL_MS + 50) {
@@ -4777,7 +4906,7 @@ void main() {
         }
 
         // Fatias deslocadas com separação de canais RGB
-        const bands = Math.round(3 + k * 15);
+        const bands = Math.round(6 + k * 28);
         for (let i = 0; i < bands; i++) {
           const bh = Math.max(4, Math.round(rnd() * rnd() * H * 0.2 * (0.4 + k)));
           const y = Math.round(rnd() * (H - bh));
@@ -4805,7 +4934,7 @@ void main() {
           g.fillRect(rnd() * W, rnd() * H, 10 + rnd() * 70, 4 + rnd() * 26);
         }
         // Clarão colorido de tela cheia
-        if (rnd() < 0.16 * k) {
+        if (rnd() < 0.3 * k) {
           g.globalCompositeOperation = "lighter";
           g.globalAlpha = 0.1 + rnd() * 0.18;
           g.fillStyle = pick();
@@ -4816,6 +4945,481 @@ void main() {
         glitchRaf = requestAnimationFrame(frame);
       };
       glitchRaf = requestAnimationFrame(frame);
+    }
+
+    // =========================================================================
+    // TRANSIÇÕES: GLITCH PARA O MENU E PINCELADA AO REINICIAR
+    // =========================================================================
+    const fxCanvas = $("fx-canvas");
+    const fxCtx = fxCanvas.getContext("2d");
+    let transitioning = false;
+
+    // Desenha o HUD na cópia usada pelo glitch final (metade da resolução)
+    function drawHudInto(g) {
+      g.save();
+      g.scale(0.5, 0.5);
+      const box = (id, fill) => {
+        const r = $(id).getBoundingClientRect();
+        if (r.width) { g.fillStyle = fill; g.fillRect(r.left, r.top, r.width, r.height); }
+        return r;
+      };
+      const text = (id, color) => {
+        const node = $(id), r = node.getBoundingClientRect();
+        if (!r.width || !node.textContent) return;
+        const css = getComputedStyle(node);
+        g.font = `900 ${css.fontSize} system-ui, sans-serif`;
+        g.textBaseline = "middle";
+        g.fillStyle = color;
+        g.fillText(node.textContent, r.left, r.top + r.height / 2);
+      };
+      text("hud-score", "#ffffff");
+      box("hud-mult", "#c026d3");
+      text("hud-mult", "#ffffff");
+      text("hud-combo", "#fde047");
+      text("hud-judgment", $("hud-judgment").style.color || "#ffffff");
+      box("hud-special-track", "rgba(255,255,255,0.15)");
+      box("hud-special-bar", "#facc15");
+      text("hud-song-title", "#ffffff");
+      box("btn-game-pause", "rgba(255,255,255,0.5)");
+      g.restore();
+    }
+
+    // Roda draw(0..1) durante "ms"; termina mesmo se a aba ficar em segundo plano
+    function animate(ms, draw) {
+      return new Promise((resolve) => {
+        const t0 = performance.now();
+        let done = false;
+        const finish = () => { if (done) return; done = true; draw(1); resolve(); };
+        const frame = (now) => {
+          if (done) return;
+          const p = clamp((now - t0) / ms, 0, 1);
+          if (p >= 1) return finish();
+          draw(p);
+          requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+        setTimeout(finish, ms + 250);
+      });
+    }
+
+    function fxStart() {
+      transitioning = true;
+      fxCanvas.width = window.innerWidth;
+      fxCanvas.height = window.innerHeight;
+      fxCanvas.classList.remove("hidden-view");
+    }
+    function fxEnd() {
+      fxCanvas.classList.add("hidden-view");
+      document.body.classList.remove("fx-tear");
+      transitioning = false;
+    }
+
+    // cover: 0 = tela livre, 1 = totalmente preta
+    function drawGlitchCover(cover) {
+      const g = fxCtx, W = fxCanvas.width, H = fxCanvas.height;
+      g.clearRect(0, 0, W, H);
+      if (cover >= 1) { g.fillStyle = "#000"; g.fillRect(0, 0, W, H); return; }
+      if (cover <= 0) return;
+      const rows = 26, rh = H / rows;
+      for (let i = 0; i < rows; i++) {
+        const w = W * clamp(cover * 1.8 - Math.random() * 0.8, 0, 1);
+        const x = i % 2 ? W - w : 0;
+        const shift = (Math.random() - 0.5) * 60;
+        g.fillStyle = GLITCH_COLORS[(Math.random() * GLITCH_COLORS.length) | 0];
+        g.fillRect(x + shift - 14, i * rh, w, rh * 0.35);
+        g.fillStyle = "#000";
+        g.fillRect(x + shift, i * rh, w, rh + 1);
+      }
+      const noise = Math.sin(cover * Math.PI);
+      for (let i = 0; i < 40 * noise; i++) {
+        g.fillStyle = GLITCH_COLORS[(Math.random() * GLITCH_COLORS.length) | 0];
+        g.fillRect(Math.random() * W, Math.random() * H, 8 + Math.random() * 90, 2 + Math.random() * 14);
+      }
+    }
+
+    async function menuWithGlitch() {
+      if (transitioning) return;
+      fxStart();
+      gameState = "transition"; // trava ESC/pausa enquanto troca de tela
+      cancelAnimationFrame(rafId);
+      document.body.classList.add("fx-tear");
+      await animate(420, (p) => drawGlitchCover(p));
+      document.body.classList.remove("fx-tear");
+      // Tela preta: o menu carrega aqui por trás (mínimo 1 s; rede lenta, no máximo 4 s)
+      const loading = Promise.resolve(leaveGame()).catch(() => {});
+      await Promise.all([
+        new Promise((r) => setTimeout(r, 1000)),
+        Promise.race([loading, new Promise((r) => setTimeout(r, 4000))])
+      ]);
+      document.body.classList.add("fx-tear");
+      await animate(450, (p) => drawGlitchCover(1 - p));
+      fxEnd();
+    }
+
+    // Pinceladas diagonais: "head" pinta, "tail" vai apagando na mesma direção
+    function drawBrush(head, tail) {
+      const g = fxCtx, W = fxCanvas.width, H = fxCanvas.height;
+      const D = Math.hypot(W, H);
+      const colors = ["#ec4899", "#0b0614", "#22d3ee", "#c026d3", "#facc15", "#0b0614"];
+      const sw = D / colors.length;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, W, H);
+      g.save();
+      g.translate(W / 2, H / 2);
+      g.rotate(-0.35);
+      g.lineCap = "round";
+      colors.forEach((color, i) => {
+        const delay = i * 0.06;
+        const ease = (v) => 1 - (1 - clamp((v - delay) / (1 - 0.3), 0, 1)) ** 2;
+        const h = ease(head), t = ease(tail);
+        if (h <= t) return;
+        const y = -D / 2 + sw * (i + 0.5);
+        const dir = i % 2 ? -1 : 1;
+        for (let b = 0; b < 18; b++) { // cerdas
+          const jag = seeded(i * 31 + b) * 0.16;
+          const x0 = -D * 0.65 + D * 1.45 * clamp(t * (1 + jag) - jag, 0, 1);
+          const x1 = -D * 0.65 + D * 1.45 * clamp(h * (1 + jag) - jag * (1 - h), 0, 1);
+          if (x1 - x0 < 2) continue;
+          const by = y + (b / 17 - 0.5) * sw * 1.15;
+          g.strokeStyle = color;
+          g.lineWidth = (sw / 18) * (1.5 + seeded(i + b * 7));
+          g.beginPath();
+          g.moveTo(x0 * dir, by);
+          g.lineTo(x1 * dir, by);
+          g.stroke();
+        }
+      });
+      g.restore();
+    }
+
+    async function restartWithBrush() {
+      if (transitioning) return;
+      // O celular só libera o som dentro do toque: faz isso antes da animação
+      keepFullscreen();
+      gameAudio.unlock();
+      document.activeElement?.blur?.();
+      fxStart();
+      gameState = "transition";
+      await animate(340, (p) => drawBrush(p, 0));
+      startGameplay(); // mesma música já decodificada, sem recarregar o áudio
+      await animate(360, (p) => drawBrush(1, p));
+      fxEnd();
+    }
+
+    // =========================================================================
+    // VISUAL 3D CEL SHADE CYBERPUNK (Three.js, carregado só quando escolhido)
+    // O chão usa a mesma perspectiva da pista 2D: toques e tempo de acerto não mudam.
+    // =========================================================================
+    const THREE_URL = "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js";
+    let threePromise = null;
+    let w3 = null;
+    let w3Failed = false;
+
+    function ensureThree() {
+      if (window.THREE) return Promise.resolve(true);
+      if (!threePromise) threePromise = new Promise((resolve) => {
+        const script = document.createElement("script");
+        script.src = THREE_URL;
+        script.onload = () => resolve(true);
+        script.onerror = () => { script.remove(); threePromise = null; resolve(false); };
+        document.head.appendChild(script);
+      });
+      return threePromise;
+    }
+
+    function init3D() {
+      const T = window.THREE;
+      const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "high-performance" });
+      renderer.setClearColor(0x000000, 0);
+      const scene = new T.Scene();
+      const camera = new T.PerspectiveCamera();
+      const sun = new T.DirectionalLight(0xffffff, 0.75);
+      sun.position.set(-3, 6, 4);
+      scene.add(sun, new T.AmbientLight(0xffffff, 0.45));
+      // 3 tons chapados = cel shade
+      const ramp = new T.DataTexture(new Uint8Array([90, 170, 255]), 3, 1, T.LuminanceFormat);
+      ramp.minFilter = ramp.magFilter = T.NearestFilter;
+      ramp.needsUpdate = true;
+      const toonCache = {}, flatCache = {};
+      const toon = (c) => toonCache[c] || (toonCache[c] = new T.MeshToonMaterial({ color: c, gradientMap: ramp }));
+      const flat = (c) => flatCache[c] || (flatCache[c] = new T.MeshBasicMaterial({ color: c }));
+      const ink = new T.MeshBasicMaterial({ color: 0x0b0614, side: T.BackSide });
+
+      const disc = new T.CylinderGeometry(1, 1, 1, 28);
+      const cube = new T.BoxGeometry(1, 1, 1);
+      const ringGeo = new T.TorusGeometry(1, 0.1, 8, 32);
+      ringGeo.rotateX(Math.PI / 2);
+      const starShape = new T.Shape();
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 ? 0.45 : 1, a = (i * Math.PI) / 5 + Math.PI / 2;
+        starShape[i ? "lineTo" : "moveTo"](Math.cos(a) * r, Math.sin(a) * r);
+      }
+      const starGeo = new T.ExtrudeGeometry(starShape, { depth: 0.3, bevelEnabled: false });
+      starGeo.rotateX(-Math.PI / 2);
+
+      const mesh = (geo, mat, parent, sx = 1, sy = 1, sz = 1, y = 0) => {
+        const o = new T.Mesh(geo, mat);
+        o.scale.set(sx, sy, sz);
+        o.position.y = y;
+        (parent || scene).add(o);
+        return o;
+      };
+
+      const notes = Array.from({ length: 80 }, () => {
+        const group = new T.Group();
+        const outline = mesh(disc, ink, group, 0.39, 0.3, 0.39, 0.14);
+        const body = mesh(disc, toon("#ffffff"), group, 0.34, 0.24, 0.34, 0.14);
+        const cap = mesh(disc, toon("#ffffff"), group, 0.23, 0.08, 0.23, 0.29);
+        const glint = mesh(disc, flat("#ffffff"), group, 0.1, 0.02, 0.1, 0.34);
+        const star = mesh(starGeo, flat("#ffffff"), group, 0.25, 0.25, 0.25, 0.38);
+        group.visible = false;
+        scene.add(group);
+        return { group, outline, body, cap, glint, star };
+      });
+      const tails = Array.from({ length: 40 }, () => ({
+        edge: mesh(cube, flat("#0b0614")), core: mesh(cube, flat("#ffffff")), shine: mesh(cube, flat("#ffffff"))
+      }));
+      const receptors = LANE_COLORS.map((c, lane) => {
+        const group = new T.Group();
+        mesh(disc, ink, group, 0.47, 0.2, 0.47, 0.05);
+        const base = mesh(disc, toon("#1d1535"), group, 0.39, 0.14, 0.39, 0.07);
+        const ring = mesh(ringGeo, toon(c.hex), group, 0.39, 0.6, 0.39, 0.16);
+        group.position.x = lane - 2;
+        scene.add(group);
+        return { group, base, ring };
+      });
+      const beats = Array.from({ length: 16 }, () => mesh(cube, flat("#5b4a86"), null, 5, 0.01, 0.04));
+
+      w3 = { T, renderer, scene, camera, mesh, toon, flat, cube, disc, notes, tails, receptors, beats, stage: null, key: "" };
+    }
+
+    // Cenário que depende do tamanho da tela: pista, prédios, refletores
+    function buildStage3D(m) {
+      const { T, mesh, toon, flat, cube } = w3;
+      if (w3.stage) {
+        w3.scene.remove(w3.stage);
+        w3.stage.traverse((o) => { if (o.userData.own) { o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose(); } });
+      }
+      const stage = new T.Group();
+      w3.scene.add(stage);
+      const f = m.h;                       // distância focal em px
+      const yv = m.topY - m.topW / m.slope; // linha do horizonte
+      const camH = 5 / m.slope;
+      const zAt = (sy) => (f * camH) / (sy - yv); // profundidade do chão numa altura da tela
+      const world = (sx, sy, z) => new T.Vector3(((sx - m.cx) * z) / f, camH - ((sy - yv) * z) / f, -z);
+      const zFar = zAt(m.topY), zNear = Math.max(0.3, zAt(m.h + 80));
+      const len = zFar - zNear, mid = -(zFar + zNear) / 2;
+
+      const near = 0.1;
+      w3.camera.position.set(0, camH, 0);
+      w3.camera.projectionMatrix.makePerspective(
+        (-m.cx * near) / f, ((m.w - m.cx) * near) / f, (yv * near) / f, (-(m.h - yv) * near) / f, near, zFar * 4 + 100);
+
+      const bar = (x, w, y, color) => { const o = mesh(cube, flat(color), stage, w, 0.02, len, y); o.position.x = x; o.position.z = mid; return o; };
+      bar(0, 5.5, -0.04, "#0c0818");
+      for (let l = 0; l < 5; l += 2) bar(l - 2, 0.98, -0.025, "#171030");
+      for (let l = 1; l < 5; l++) bar(l - 2.5, 0.035, -0.005, "#4c3b7a");
+      const rails = [-1, 1].map((side) => {
+        bar(side * 2.82, 0.22, 0.02, "#05030a");
+        const rail = mesh(cube, new T.MeshBasicMaterial({ color: "#22d3ee" }), stage, 0.1, 0.12, len, 0.08);
+        rail.position.set(side * 2.82, 0.08, mid);
+        rail.userData.own = true;
+        rail.geometry = cube.clone();
+        return rail;
+      });
+      const hit = mesh(cube, flat("#f0abfc"), stage, 5.5, 0.01, 0.05, 0);
+      hit.position.z = -zAt(m.hitY);
+      // grade neon dos dois lados da pista
+      for (const side of [-1, 1]) {
+        for (let i = 1; i <= 6; i++) bar(side * (2.9 + i * 1.1), 0.03, -0.05, i % 2 ? "#0e7490" : "#9d174d");
+      }
+
+      // Janelas acesas (textura única para todos os prédios)
+      const cv = document.createElement("canvas");
+      cv.width = 32; cv.height = 64;
+      const g = cv.getContext("2d");
+      g.fillStyle = "#1b1035";
+      g.fillRect(0, 0, 32, 64);
+      for (let y = 4; y < 60; y += 8) {
+        for (let x = 3; x < 28; x += 8) {
+          const r = seeded(x * 7 + y);
+          if (r > 0.45) { g.fillStyle = r > 0.8 ? "#fcee0a" : r > 0.62 ? "#00f0ff" : "#ff2bd6"; g.fillRect(x, y, 4, 4); }
+        }
+      }
+      const windows = new T.CanvasTexture(cv);
+      const facade = new T.MeshBasicMaterial({ map: windows });
+      const edges = new T.EdgesGeometry(cube);
+      const edgeMats = ["#ff2bd6", "#00f0ff", "#8b5cf6"].map((color) => new T.LineBasicMaterial({ color }));
+      const building = (i) => {
+        const b = new T.Mesh(cube, facade);
+        b.add(new T.LineSegments(edges, edgeMats[i % 3]));
+        stage.add(b);
+        return b;
+      };
+      // Linha de prédios no horizonte
+      const zSky = zFar * 1.04, count = Math.max(10, Math.round(m.w / 60));
+      for (let i = 0; i < count; i++) {
+        const bw = (m.w / count) * (0.7 + seeded(i + 3) * 0.3);
+        const top = m.topY - m.topY * (0.25 + seeded(i + 9) * 0.65);
+        const p = world((i + 0.5) * (m.w / count), m.topY, zSky);
+        const height = ((m.topY - top) * zSky) / f;
+        const b = building(i);
+        b.scale.set((bw * zSky) / f, height, 0.4);
+        b.position.set(p.x, p.y + height / 2, p.z);
+      }
+      // Prédios laterais que passam pelo jogador
+      const towers = [];
+      for (let i = 0; i < 24; i++) {
+        const b = building(i);
+        const side = i % 2 ? 1 : -1;
+        const height = 0.8 + seeded(i + 21) * Math.min(5, camH * 0.6);
+        b.scale.set(0.8 + seeded(i + 5), height, 0.8 + seeded(i + 6) * 1.2);
+        b.position.set(side * (4.2 + seeded(i + 33) * 3.5), height / 2, 0);
+        towers.push({ b, offset: (Math.floor(i / 2) + seeded(i) * 0.5) / 12 });
+      }
+
+      // Refletores (strobos) com fachos em cone
+      const coneGeo = new T.ConeGeometry(1, 1, 20, 1, true);
+      coneGeo.translate(0, -0.5, 0);
+      const zMid = zAt(m.topY + (m.hitY - m.topY) * 0.35);
+      const beams = Array.from({ length: 6 }, (_, i) => {
+        const side = i % 2 ? 1 : -1, row = Math.floor(i / 2);
+        const mat = new T.MeshBasicMaterial({ transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
+        const cone = new T.Mesh(coneGeo, mat);
+        cone.userData.own = true;
+        cone.geometry = coneGeo.clone();
+        const from = world(m.cx + side * m.w * 0.48, m.h * (0.04 + row * 0.07), zMid);
+        cone.position.copy(from);
+        const lamp = mesh(cube, new T.MeshBasicMaterial({ color: "#ffffff" }), stage, 0.16, 0.16, 0.16);
+        lamp.geometry = cube.clone();
+        lamp.userData.own = true;
+        lamp.position.copy(from);
+        stage.add(cone);
+        return { cone, lamp, from, side, row };
+      });
+
+      w3.stage = stage;
+      Object.assign(w3, { rails, towers, beams, zAt, world, zNear, zFar });
+    }
+
+    // Retorna o canvas com o quadro 3D, ou null (o jogo desenha em 2D)
+    function render3D(m, songMs, palette) {
+      if (!window.THREE || w3Failed) return null;
+      try {
+        if (!w3) init3D();
+        const { T, renderer, toon, flat } = w3;
+        if (renderer.getContext().isContextLost()) return null;
+        const dpr = gameCanvas.width / m.w;
+        const key = `${m.w}x${m.h}x${dpr}`;
+        if (w3.key !== key) {
+          renderer.setPixelRatio(dpr);
+          renderer.setSize(m.w, m.h, false);
+          buildStage3D(m);
+          w3.key = key;
+        }
+        const approachMs = 1750 / settings.noteSpeed;
+        const zOfDepth = (depth) => w3.zAt(projectLanePoint(0, depth).y);
+        const t = songMs * 0.001;
+
+        const neon = specialActive ? "#facc15" : palette.bass;
+        w3.rails.forEach((r) => r.material.color.set(neon).lerp(new T.Color("#ffffff"), dsp.kickPulse * 0.5));
+
+        const span = w3.zFar - w3.zNear;
+        w3.towers.forEach(({ b, offset }) => {
+          const p = (((offset + t * 0.12) % 1) + 1) % 1;
+          b.position.z = -(w3.zFar - p * span);
+        });
+
+        const colors = [palette.bass, palette.vocal, palette.snare];
+        for (const beam of w3.beams) {
+          const { cone, lamp, from, side, row } = beam;
+          const swing = Math.sin(t * (1.1 + row * 0.5) + row * 2 + side);
+          const sx = m.cx + side * m.w * (0.22 + 0.22 * swing);
+          const sy = m.topY + (m.h - m.topY) * (0.45 + 0.2 * Math.cos(t * 0.8 + row));
+          const target = w3.world(sx, sy, w3.zAt(sy));
+          const dir = target.sub(from);
+          const dist = dir.length();
+          cone.quaternion.setFromUnitVectors(new T.Vector3(0, -1, 0), dir.normalize());
+          cone.scale.set(dist * 0.12, dist, dist * 0.12);
+          const pulse = row === 2 ? dsp.snarePulse : row === 1 ? dsp.vocalSmooth : dsp.kickPulse;
+          cone.material.color.set(colors[row]);
+          cone.material.opacity = 0.06 + pulse * 0.34;
+          lamp.material.color.set(colors[row]).lerp(new T.Color("#ffffff"), pulse);
+          lamp.scale.setScalar(0.14 + pulse * 0.22);
+        }
+
+        // Linhas de batida
+        const beatMs = 60000 / (Number(activeChart.bpm) || 120);
+        const beatStart = Number(activeChart.beatOffsetMs) || 0;
+        const firstBeat = Math.max(0, Math.floor((songMs - beatStart) / beatMs));
+        w3.beats.forEach((line, i) => {
+          const depth = 1 - (beatStart + (firstBeat + i) * beatMs - songMs) / approachMs;
+          line.visible = depth >= 0 && depth <= 1.08;
+          if (line.visible) line.position.z = -zOfDepth(depth);
+        });
+
+        w3.receptors.forEach((r, lane) => {
+          const on = lanesHeld[lane] || laneFlash[lane] > 0.1;
+          r.group.position.z = -w3.zAt(m.hitY);
+          r.group.position.y = on ? -0.06 : 0;
+          r.base.material = on ? flat(LANE_COLORS[lane].light) : toon("#1d1535");
+          const s = on ? 0.44 : 0.39;
+          r.ring.scale.set(s, 0.6, s);
+        });
+
+        let used = 0, usedTail = 0;
+        w3.notes.forEach((n) => { n.group.visible = false; });
+        w3.tails.forEach((n) => { n.edge.visible = n.core.visible = n.shine.visible = false; });
+        for (let i = 0; i < notesRuntime.length; i++) {
+          const n = notesRuntime[i];
+          if ((n.hit && !n.holding) || n.gone) continue;
+          const endTime = n.time + n.duration;
+          if (endTime < songMs - 160) continue;
+          if (n.time > songMs + approachMs) break;
+          const L = LANE_COLORS[n.lane];
+          const col = n.special ? "#facc15" : L.hex;
+          const light = n.special ? "#fef9c3" : L.light;
+
+          if (n.duration > 0 && !n.holdDone && usedTail < w3.tails.length) {
+            const head = clamp(1 - ((n.holding ? songMs : n.time) - songMs) / approachMs, 0, 1.05);
+            const tail = clamp(1 - (endTime - songMs) / approachMs, 0, 1.05);
+            if (tail < head) {
+              const zh = zOfDepth(head), zt = zOfDepth(tail);
+              const set = w3.tails[usedTail++];
+              const place = (o, width, y, x = 0) => {
+                o.visible = true;
+                o.scale.set(width, 0.05, zt - zh);
+                o.position.set(n.lane - 2 + x, y, -(zh + zt) / 2);
+              };
+              const pulse = n.holding ? 1 + 0.16 * Math.sin(songMs * 0.045) : 1;
+              place(set.edge, 0.46 * pulse, 0.02);
+              place(set.core, 0.34 * pulse, 0.05);
+              place(set.shine, 0.08 * pulse, 0.08, -0.08);
+              set.core.material = flat(n.holding ? "#ffffff" : col);
+              set.shine.material = flat(n.holding ? col : light);
+            }
+          }
+          if (n.hit) continue;
+          const depth = 1 - (n.time - songMs) / approachMs;
+          if (depth < 0 || depth > 1.12 || used >= w3.notes.length) continue;
+          const o = w3.notes[used++];
+          o.group.visible = true;
+          o.group.position.set(n.lane - 2, 0, -zOfDepth(depth));
+          o.body.material = toon(col);
+          o.cap.material = toon(light);
+          o.glint.visible = !n.special;
+          o.star.visible = n.special;
+          o.star.rotation.y = t * 4;
+        }
+
+        renderer.render(w3.scene, w3.camera);
+        return renderer.domElement;
+      } catch (err) {
+        console.error(err);
+        w3Failed = true;
+        showToast("3D indisponível neste aparelho: usando o visual 2D.", 3500);
+        return null;
+      }
     }
 
     // =========================================================================
@@ -4959,6 +5563,7 @@ void main() {
     }, true);
 
     // Inicialização
+    if (settings.gfxMode === "3d") ensureThree();
     initSprites();
     startMenuBg();
     applyKeyLabelsToUI();
