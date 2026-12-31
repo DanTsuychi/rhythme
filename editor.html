@@ -373,6 +373,10 @@
         <input type="file" id="ed-audio-input" accept="audio/*" class="hidden" />
         <button id="btn-ed-import-audio" class="btn-arcade px-2.5 py-1.5 rounded-xl bg-cyan-500/20 border border-cyan-400/35 text-cyan-200 text-xs font-bold">Importar .mp3/Áudio</button>
 
+        <input type="file" id="ed-video-input" accept="video/mp4,.mp4" class="hidden" />
+        <button id="btn-ed-import-video" class="btn-arcade px-2.5 py-1.5 rounded-xl bg-fuchsia-500/20 border border-fuchsia-400/35 text-fuchsia-200 text-xs font-bold">Adicionar .mp4</button>
+        <button id="btn-ed-remove-video" class="hidden btn-arcade px-2.5 py-1.5 rounded-xl bg-rose-500/20 border border-rose-400/30 text-rose-300 text-xs font-bold">Remover vídeo</button>
+
         <input type="file" id="ed-her-input" accept=".her,.json" class="hidden" />
         <button id="btn-ed-import-her" class="btn-arcade px-2.5 py-1.5 rounded-xl bg-purple-500/20 border border-purple-400/35 text-purple-200 text-xs font-bold">Abrir .her</button>
 
@@ -833,6 +837,7 @@
     const DEFAULT_PALETTE = { bass: "#c026d3", snare: "#22c55e", vocal: "#facc15", lyric: "#ffffff" };
     const PALETTES = {
       "Neon (padrão)": DEFAULT_PALETTE,
+      "Monocromática (noir)": { bass: "#ffffff", snare: "#d4d4d4", vocal: "#f2f2f2", lyric: "#ffffff" },
       "Fogo": { bass: "#dc2626", snare: "#fb923c", vocal: "#fde047", lyric: "#fff7ed" },
       "Gelo": { bass: "#1d4ed8", snare: "#22d3ee", vocal: "#e0f2fe", lyric: "#f0f9ff" },
       "Tóxico": { bass: "#166534", snare: "#a3e635", vocal: "#d9f99d", lyric: "#f7fee7" },
@@ -1035,11 +1040,21 @@
       edStems = ch.stems || null;
       edCover = ch.cover || "";
       updateStemsButton();
+      edSetVideo(ch.videoBase64, ch.videoName);
       if (edAudioBase64) {
         edLoadAudio(base64ToUint8ArrayChunked(edAudioBase64).buffer, edAudioName);
       }
       edSel.clear();
       edUpdateCount();
+    }
+
+    let edVideoBase64 = "", edVideoName = "", draftVideo = "";
+    function edSetVideo(data, name) {
+      edVideoBase64 = data || "";
+      edVideoName = edVideoBase64 ? name || "video.mp4" : "";
+      $("btn-ed-remove-video").classList.toggle("hidden", !edVideoBase64);
+      $("btn-ed-import-video").textContent = edVideoBase64 ? "Trocar .mp4" : "Adicionar .mp4";
+      $("btn-ed-import-video").title = edVideoName;
     }
 
     function edBuildChartObject() {
@@ -1056,6 +1071,8 @@
         audioMime: edAudioMime,
         audioName: edAudioName,
         audioBase64: edAudioBase64,
+        videoName: edVideoName || undefined,
+        videoBase64: edVideoBase64 || undefined,
         beatOffsetMs: edBeatOffset,
         palette: edGetPalette(),
         lyrics: edLyrics.length ? edLyrics : undefined,
@@ -1772,6 +1789,27 @@
       reader.readAsArrayBuffer(file);
     });
 
+    $("btn-ed-import-video").addEventListener("click", () => $("ed-video-input").click());
+    $("btn-ed-remove-video").addEventListener("click", () => { edSetVideo(""); showToast("Vídeo removido da chart."); });
+    $("ed-video-input").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const buf = reader.result;
+        edSetVideo(arrayBufferToBase64Chunked(buf), file.name);
+        if (!edAudioBase64) { // sem música ainda: usa o som do próprio vídeo
+          edAudioBase64 = edVideoBase64;
+          edAudioMime = "video/mp4";
+          edAudioName = file.name;
+          edLoadAudio(buf, file.name);
+        }
+        showToast(file.size > 80e6 ? "Vídeo adicionado. Ele é grande: a chart pode ficar pesada." : "Vídeo adicionado à chart!");
+      };
+      reader.readAsArrayBuffer(file);
+    });
+
     $("btn-ed-import-her").addEventListener("click", () => $("ed-her-input").click());
     $("ed-her-input").addEventListener("change", (e) => {
       const file = e.target.files[0];
@@ -1967,7 +2005,7 @@
     let draftSignature = "", draftAudio = "", draftReady = false;
     const draftState = () => [JSON.stringify(edNotes), $("ed-title").value, $("ed-artist").value, $("ed-bpm").value,
       $("ed-offset").value, $("ed-leadin").value, $("ed-difficulty").value, edBeatOffset, JSON.stringify(edGetPalette()),
-      edLyrics.length, edLyrics[0]?.time, Boolean(edStems), edCover.length, edAudioName, edAudioBase64.length].join("|");
+      edLyrics.length, edLyrics[0]?.time, Boolean(edStems), edCover.length, edAudioName, edAudioBase64.length, edVideoName, edVideoBase64.length].join("|");
     async function saveDraft() {
       if (!draftReady) return;
       const sig = draftState();
@@ -1975,8 +2013,12 @@
       try {
         const audio = edAudioBase64;
         if (audio !== draftAudio) await draftPut("audio", audio);
+        const video = edVideoBase64;
+        if (video !== draftVideo) await draftPut("video", video);
+        draftVideo = video;
         const chart = edBuildChartObject();
         delete chart.audioBase64;
+        delete chart.videoBase64;
         await draftPut("chart", chart);
         draftAudio = audio;
         draftSignature = sig;
@@ -1988,9 +2030,10 @@
     window.addEventListener("pagehide", saveDraft);
     async function restoreDraft() {
       try {
-        const [chart, audio] = await Promise.all([draftGet("chart"), draftGet("audio")]);
+        const [chart, audio, video] = await Promise.all([draftGet("chart"), draftGet("audio"), draftGet("video")]);
         if (chart) {
-          edLoadChartObject({ ...chart, audioBase64: audio || "" });
+          edLoadChartObject({ ...chart, audioBase64: audio || "", videoBase64: video || "" });
+          draftVideo = video || "";
           draftAudio = audio || "";
           showToast("Rascunho restaurado.");
         }
