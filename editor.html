@@ -1841,7 +1841,8 @@
         a.download = `${safeName}.jpg`;
         a.click();
       }
-      downloadTextFile(`${safeName}.her`, JSON.stringify(ch), "application/json");
+      // octet-stream: com "application/json" o navegador do celular acrescentava ".json" ao nome
+      downloadTextFile(`${safeName}.her`, JSON.stringify(ch), "application/octet-stream");
       showToast(`Exportado: ${safeName}.her`);
     });
 
