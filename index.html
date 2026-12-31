@@ -47,7 +47,7 @@
     }
     .fs-pulse { animation: fsPulse 1.6s ease-in-out infinite; box-shadow: 0 0 28px rgba(251, 146, 60, 0.65); }
     @keyframes fsPulse { 50% { transform: scale(1.04); } }
-    #hud-judgment { text-shadow: 0 2px 8px rgba(0,0,0,0.9); }
+    #hud-judgment { -webkit-text-stroke: 4px #0b0614; paint-order: stroke fill; text-shadow: 3px 4px 0 rgba(11,6,20,0.9); }
 
     html, body {
       margin: 0;
@@ -210,6 +210,46 @@
       81%  { translate: 0 0; opacity: 1; clip-path: none; text-shadow: -3px 0 #8b5cf6, 3px 0 #00f0ff; }
       90%  { translate: 10px 0; scale: .97 1.03; text-shadow: none; }
     }
+    /* ===== Let's ROCK! (cel shade) ===== */
+    #countdown-num {
+      font-size: clamp(3rem, 15vw, 8.5rem); font-weight: 900; font-style: italic; line-height: 1;
+      white-space: nowrap; color: #facc15; letter-spacing: -0.02em; transform: rotate(-4deg);
+      -webkit-text-stroke: 9px #0b0614; paint-order: stroke fill;
+      text-shadow: 6px 7px 0 #ec4899, 11px 13px 0 #0b0614;
+    }
+    #countdown-num.rock-in { animation: rockIn .55s cubic-bezier(.2, 1.5, .4, 1) both; }
+    @keyframes rockIn {
+      0% { transform: scale(.2) rotate(-20deg); opacity: 0; }
+      55% { transform: scale(1.2) rotate(-2deg); opacity: 1; }
+      100% { transform: scale(1) rotate(-4deg); opacity: 1; }
+    }
+    #game-view.fx-shake > div:not(#results-modal):not(#pause-modal):not(#countdown):not(#combo-popup-layer) {
+      animation: hudShake .09s steps(1, end) infinite;
+    }
+    @keyframes hudShake {
+      0% { translate: -6px 3px; } 25% { translate: 7px -4px; } 50% { translate: -4px -6px; } 75% { translate: 6px 5px; } 100% { translate: 0 0; }
+    }
+
+    /* ===== Animações de clique e de troca de tela (curtas) ===== */
+    .click-pop { animation: clickPop .26s cubic-bezier(.2, .9, .3, 1.4); }
+    @keyframes clickPop {
+      0% { transform: scale(1); filter: brightness(1); }
+      35% { transform: scale(.92); filter: brightness(1.6); }
+      70% { transform: scale(1.05); filter: brightness(1.2); }
+      100% { transform: scale(1); filter: brightness(1); }
+    }
+    .click-ripple {
+      position: fixed; z-index: 9999; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 9999px;
+      border: 3px solid var(--rc, #22d3ee); pointer-events: none; animation: rippleOut .5s ease-out forwards;
+    }
+    @keyframes rippleOut { 0% { transform: scale(.4); opacity: 1; } 100% { transform: scale(7); opacity: 0; } }
+    #menu-view:not(.hidden-view), #online-view:not(.hidden-view), #editor-view:not(.hidden-view) { animation: viewIn .3s ease-out; }
+    @keyframes viewIn { 0% { opacity: 0; transform: translateY(14px) scale(.985); } 100% { opacity: 1; transform: none; } }
+    [id$="-modal"]:not(.hidden-view):not(#results-modal) > .neon-card { animation: modalPop .24s cubic-bezier(.2, 1.2, .3, 1); }
+    @keyframes modalPop { 0% { opacity: 0; transform: scale(.88) translateY(10px); } 100% { opacity: 1; transform: none; } }
+    #song-grid > div { animation: cardIn .32s ease-out backwards; }
+    @keyframes cardIn { 0% { opacity: 0; transform: translateY(12px) scale(.96); } 100% { opacity: 1; transform: none; } }
+
     #results-modal.glitch-in { animation: resBackdrop .85s steps(1, end) both; }
     #results-modal.glitch-in > .neon-card { animation: resGlitchIn .85s steps(1, end) both; }
     @keyframes resBackdrop {
@@ -255,11 +295,8 @@
   </div>
 
   <section id="menu-view" class="w-full h-full flex flex-col items-center justify-center p-4 overflow-y-auto custom-scroll relative">
-    <!-- Glow decorativo estático (sem animação pesada) -->
-    <div class="pointer-events-none fixed inset-0 overflow-hidden">
-      <div class="absolute -top-24 left-1/4 w-96 h-96 rounded-full bg-fuchsia-600/20"></div>
-      <div class="absolute bottom-0 right-1/4 w-80 h-80 rounded-full bg-emerald-500/15"></div>
-    </div>
+    <!-- Fundo animado em loop (pista neon, sol e notas caindo) -->
+    <canvas id="menu-bg" class="pointer-events-none fixed inset-0 w-full h-full"></canvas>
 
     <div id="drop-zone" class="neon-card relative z-10 w-full max-w-xl rounded-3xl p-6 sm:p-8 flex flex-col items-center text-center border border-fuchsia-500/40">
       <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-fuchsia-500/15 border border-fuchsia-400/30 text-xs font-semibold tracking-wider uppercase text-fuchsia-300 mb-3">
@@ -400,7 +437,7 @@
 
     <!-- CONTAGEM REGRESSIVA 3, 2, 1 -->
     <div id="countdown" class="hidden-view pointer-events-none fixed inset-0 z-30 flex items-center justify-center">
-      <span id="countdown-num" class="text-[9rem] leading-none font-black text-yellow-300 drop-shadow-[0_6px_24px_rgba(0,0,0,0.95)]"></span>
+      <span id="countdown-num"></span>
     </div>
 
     <!-- MENU DE PAUSA -->
@@ -1256,41 +1293,74 @@
       sg.fillRect(0, 0, 96, 96);
       sprites.glowStar = sv;
 
-      // Nota completa em uma única imagem: 1 desenho por nota em vez de 5
+      // Nota cel shade: contorno preto, cores chapadas, lateral com espessura e brilho duro
+      LANE_COLORS.forEach((c) => { c.dark = darken(c.hex, 0.45); });
       const R = 64;
-      const build = (color, glow, star) => {
+      const build = (base, dark, light, star) => {
         const cv = document.createElement("canvas");
         cv.width = Math.round(R * 2.7);
         cv.height = Math.round(R * 2.1);
         const g = cv.getContext("2d");
-        const x = R * 1.35, y = R * 1.05, rh = R * 0.42;
+        const x = R * 1.35, y = R * 0.95, rh = R * 0.42, th = rh * 0.6, o = R * 0.1;
         const oval = (fill, ox, oy, rx, ry) => {
           g.fillStyle = fill;
           g.beginPath();
           g.ellipse(ox, oy, rx, ry, 0, 0, Math.PI * 2);
           g.fill();
         };
-        oval("rgba(0,0,0,0.5)", x, y + rh * 0.55, R * 1.15, rh);
-        g.drawImage(glow, 0, 0, cv.width, cv.height);
-        oval(color, x, y, R, rh);
-        oval("#ffffff", x, y - rh * 0.14, R * 0.56, rh * 0.48);
+        // contorno (topo + lateral)
+        oval("#0b0614", x, y + th, R + o, rh + o);
+        oval("#0b0614", x, y, R + o, rh + o);
+        g.fillStyle = "#0b0614";
+        g.fillRect(x - R - o, y, (R + o) * 2, th);
+        // lateral
+        oval(dark, x, y + th, R, rh);
+        g.fillStyle = dark;
+        g.fillRect(x - R, y, R * 2, th);
+        // topo: base + sombra em meia-lua + brilho duro
+        oval(base, x, y, R, rh);
+        g.save();
+        g.beginPath();
+        g.ellipse(x, y, R, rh, 0, 0, Math.PI * 2);
+        g.clip();
+        oval(dark, x, y, R, rh);
+        oval(base, x - R * 0.1, y - rh * 0.2, R * 0.94, rh * 0.9);
+        oval(light, x - R * 0.12, y - rh * 0.34, R * 0.7, rh * 0.5);
+        g.restore();
+        oval("#ffffff", x, y - rh * 0.12, R * 0.42, rh * 0.36);
+        // aro interno
+        g.strokeStyle = "rgba(11,6,20,0.55)";
+        g.lineWidth = 3;
+        g.beginPath();
+        g.ellipse(x, y, R * 0.74, rh * 0.74, 0, 0, Math.PI * 2);
+        g.stroke();
+        // contorno do topo
+        g.strokeStyle = "#0b0614";
+        g.lineWidth = o * 0.9;
+        g.beginPath();
+        g.ellipse(x, y, R, rh, 0, 0, Math.PI * 2);
+        g.stroke();
         if (star) {
-          g.fillStyle = "#111827";
-          g.font = `bold ${Math.round(R * 0.85)}px sans-serif`;
+          g.font = `900 ${Math.round(R * 0.95)}px sans-serif`;
           g.textAlign = "center";
           g.textBaseline = "middle";
-          g.fillText("★", x, y);
+          g.lineJoin = "round";
+          g.lineWidth = 7;
+          g.strokeStyle = "#0b0614";
+          g.strokeText("★", x, y - rh * 0.1);
+          g.fillStyle = "#ffffff";
+          g.fillText("★", x, y - rh * 0.1);
         }
         return cv;
       };
-      sprites.full = LANE_COLORS.map((c, i) => build(c.hex, sprites.notes[i], false));
-      sprites.fullStar = build("#facc15", sprites.glowStar, true);
+      sprites.full = LANE_COLORS.map((c) => build(c.hex, c.dark, c.light, false));
+      sprites.fullStar = build("#facc15", "#b45309", "#fef9c3", true);
     }
 
     // =========================================================================
-    // POOL FIXO DE PARTÍCULAS (ZERO ALOCAÇÃO POR FRAME)
+    // POOL FIXO DE PARTÍCULAS E EXPLOSÕES (ZERO ALOCAÇÃO POR FRAME)
     // =========================================================================
-    const MAX_PARTICLES = 120;
+    const MAX_PARTICLES = 400;
     const particles = new Array(MAX_PARTICLES);
     for (let i = 0; i < MAX_PARTICLES; i++) {
       particles[i] = { active: false, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 1, size: 3, color: "#fff" };
@@ -1314,6 +1384,43 @@
         p.size = 2.5 + Math.random() * 3.5;
         p.color = color;
       }
+    }
+
+    // =========================================================================
+    // Mistura com preto (cel shade: tom escuro chapado)
+    function darken(hex, k) {
+      const n = parseInt(hex.slice(1), 16);
+      const c = (v) => Math.round(v * (1 - k));
+      return `rgb(${c(n >> 16)}, ${c((n >> 8) & 255)}, ${c(n & 255)})`;
+    }
+
+    // Faíscas altas: sobem rápido em leque e caem (jorro)
+    function spawnSparks(x, y, color, count) {
+      for (let i = 0; i < count; i++) {
+        const p = particles[particleCursor];
+        particleCursor = (particleCursor + 1) % MAX_PARTICLES;
+        const angle = -Math.PI / 2 + (Math.random() - 0.5) * 0.9;
+        const spd = 560 + Math.random() * 560;
+        p.active = true;
+        p.x = x + (Math.random() - 0.5) * 30;
+        p.y = y;
+        p.vx = Math.cos(angle) * spd;
+        p.vy = Math.sin(angle) * spd;
+        p.life = 0.75 + Math.random() * 0.55;
+        p.maxLife = p.life;
+        p.size = 3 + Math.random() * 3;
+        p.color = color;
+      }
+    }
+
+    // Explosões cel shade (anel + estrela de impacto) nos botões
+    const MAX_BURSTS = 24;
+    const bursts = Array.from({ length: MAX_BURSTS }, () => ({ active: false, x: 0, y: 0, age: 0, dur: 0.3, color: "#fff", big: false, small: false, rot: 0 }));
+    let burstCursor = 0;
+    function spawnBurst(x, y, color, big = false, small = false) {
+      const b = bursts[burstCursor];
+      burstCursor = (burstCursor + 1) % MAX_BURSTS;
+      Object.assign(b, { active: true, x, y, age: 0, dur: big ? 0.45 : small ? 0.22 : 0.32, color, big, small, rot: Math.random() * 0.8 });
     }
 
     // =========================================================================
@@ -1511,6 +1618,7 @@
     let firedPopups = new Set();
     let dspDt = 0;
     let hudTimeAt = 0;
+    let sustainTick = 0;
 
     // Penalidade por pausa: [até qual pausa, pontos descontados] (ajuste aqui)
     // As pausas 1 e 2 são grátis; a cobrança começa na pausa 3
@@ -1608,7 +1716,10 @@
       cancelAnimationFrame(rafId);
       clock = null;
       $("countdown").classList.remove("hidden-view");
+      $("countdown-num").classList.remove("rock-in");
       $("countdown-num").textContent = "…";
+      $("game-view").classList.remove("fx-shake");
+      shakeX = shakeY = 0;
       renderGameScene(getSongTimeMs(), 0);
       try {
         await gameAudio.ready;
@@ -1617,18 +1728,53 @@
         showToast("Não consegui abrir o áudio desta música.", 4000);
         return returnToMenu();
       }
-      let n = 3;
-      const tick = () => {
+      if (token !== countdownToken || gameState !== "countdown") return;
+      introRock(token);
+    }
+
+    // "Let's ROCK!": o HUD treme por 1 s, os botões jorram faíscas e a frase fica 2 s na tela
+    function introRock(token) {
+      const label = $("countdown-num");
+      const view = $("game-view");
+      label.textContent = "Let's ROCK!";
+      void label.offsetWidth;
+      label.classList.add("rock-in");
+      view.classList.add("fx-shake");
+      buzz([40, 40, 40]);
+      const t0 = performance.now();
+      let last = t0;
+      const loop = (now) => {
         if (token !== countdownToken || gameState !== "countdown") return;
-        if (n === 0) return beginPlaying();
-        $("countdown-num").textContent = n--;
-        setTimeout(tick, 1000);
+        const dt = clamp((now - last) / 1000, 0.001, 0.05);
+        last = now;
+        const el = now - t0;
+        const m = getTrackMetrics();
+        if (el < 1000) {
+          const per = IS_MOBILE ? 1 : 2;
+          for (let lane = 0; lane < 5; lane++) {
+            const rp = getReceptorScreenPos(lane);
+            spawnSparks(rp.x, rp.y, lane % 2 ? LANE_COLORS[lane].light : LANE_COLORS[lane].hex, per);
+          }
+          shakeX = (Math.random() * 2 - 1) * 9;
+          shakeY = (Math.random() * 2 - 1) * 9;
+          dsp.kickPulse = Math.max(0, 1 - el / 1000);
+          dsp.snarePulse = el < 150 ? 1 : 0;
+        } else {
+          view.classList.remove("fx-shake");
+          shakeX = shakeY = 0;
+          dsp.kickPulse = dsp.snarePulse = 0;
+        }
+        renderGameScene(getSongTimeMs(), dt);
+        if (el >= 2000) { view.classList.remove("fx-shake"); return beginPlaying(); }
+        rafId = requestAnimationFrame(loop);
       };
-      tick();
+      rafId = requestAnimationFrame(loop);
     }
 
     function cancelCountdown() {
       countdownToken++;
+      $("game-view").classList.remove("fx-shake");
+      shakeX = shakeY = 0;
       $("countdown").classList.add("hidden-view");
     }
 
@@ -1691,6 +1837,7 @@
       $("pause-modal").classList.add("hidden-view");
       $("results-modal").classList.add("hidden-view");
       $("menu-view").classList.remove("hidden-view");
+      startMenuBg();
     }
 
     function finishGame() {
@@ -1839,7 +1986,7 @@
 
       if (note.special) {
         buzz(35); // choque curto na nota estrela
-        specialEnergy = clamp(specialEnergy + 22, 0, 100);
+        specialEnergy = clamp(specialEnergy + 10, 0, 100); // 5 estrelas para chegar aos 50% e poder ativar
         shakeStrength = Math.max(shakeStrength, 16); // tremor forte em nota especial
       }
       // Notas normais NÃO carregam a barra: somente notas estrela.
@@ -1850,6 +1997,7 @@
 
       const pt = getReceptorScreenPos(note.lane);
       spawnParticles(pt.x, pt.y, note.special ? "#facc15" : LANE_COLORS[note.lane].hex, note.special ? 18 : 10, note.special ? 310 : 210);
+      spawnBurst(pt.x, pt.y, note.special ? "#facc15" : LANE_COLORS[note.lane].hex, note.special);
       showJudgment(type);
       checkComboPopups(combo);
       updateHUD();
@@ -1918,12 +2066,12 @@
       const topY = h * 0.14;
       const hitY = h - (isMobile ? 110 : 100);
       // bottomW = largura das 5 pistas na linha de acerto (onde ficam os botões)
-      const bottomW = Math.min(w * (isMobile ? 0.98 : 0.74), 820);
+      const bottomW = Math.min(w * (isMobile ? 0.9 : 0.8), 900);
       const topW = bottomW * 0.3;
       const cx = w * 0.5;
       // a largura cresce em linha reta (igual às notas) e continua até o fim da tela
       const slope = (bottomW - topW) / (hitY - topY);
-      const pad = bottomW * 0.035; // folga entre a última pista e a borda neon
+      const pad = bottomW * 0.05; // folga entre a última pista e a borda neon
       return { w, h, topY, hitY, bottomW, topW, cx, slope, pad };
     }
 
@@ -2023,6 +2171,7 @@
             score += 20 * effMult;
             const rp = getReceptorScreenPos(n.lane);
             spawnParticles(rp.x, rp.y, n.special ? "#facc15" : LANE_COLORS[n.lane].light, 3, 150);
+            if ((sustainTick++ & 3) === 0) spawnBurst(rp.x, rp.y, n.special ? "#facc15" : LANE_COLORS[n.lane].hex, false, true);
             updateHUD();
           }
         }
@@ -2085,36 +2234,60 @@
       ctx.closePath();
       ctx.fill();
 
-      // Bordas laterais neon da pista
-      ctx.strokeStyle = specialActive ? "#facc15" : rgba(palette.bass, 0.65 + dsp.kickPulse * 0.35);
-      ctx.lineWidth = 3;
+      // Bordas laterais: contorno preto grosso + neon por cima (cel shade)
+      const botW = widthAt(m.h);
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(m.cx - edgeTop, m.topY);
       ctx.lineTo(m.cx - edgeBot, m.h);
       ctx.moveTo(m.cx + edgeTop, m.topY);
       ctx.lineTo(m.cx + edgeBot, m.h);
+      ctx.strokeStyle = "#05030a";
+      ctx.lineWidth = 11;
+      ctx.stroke();
+      ctx.strokeStyle = specialActive ? "#facc15" : rgba(palette.bass, 0.8 + dsp.kickPulse * 0.2);
+      ctx.lineWidth = 4.5;
       ctx.stroke();
 
-      // Divisórias das 5 pistas
-      const botW = widthAt(m.h);
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
-      ctx.lineWidth = 1.5;
+      // Pistas alternadas em tons chapados
+      ctx.fillStyle = specialActive ? "rgba(250, 204, 21, 0.07)" : "rgba(255, 255, 255, 0.045)";
+      for (let l = 0; l < 5; l += 2) {
+        const f0 = l / 5, f1 = (l + 1) / 5;
+        ctx.beginPath();
+        ctx.moveTo(m.cx - m.topW * 0.5 + m.topW * f0, m.topY);
+        ctx.lineTo(m.cx - m.topW * 0.5 + m.topW * f1, m.topY);
+        ctx.lineTo(m.cx - botW * 0.5 + botW * f1, m.h);
+        ctx.lineTo(m.cx - botW * 0.5 + botW * f0, m.h);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Divisórias das 5 pistas (contorno escuro + linha clara)
       ctx.beginPath();
       for (let l = 1; l < 5; l++) {
         const f = l / 5;
         ctx.moveTo(m.cx - m.topW * 0.5 + m.topW * f, m.topY);
         ctx.lineTo(m.cx - botW * 0.5 + botW * f, m.h);
       }
+      ctx.strokeStyle = "rgba(5, 3, 10, 0.8)";
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.2)";
+      ctx.lineWidth = 1.6;
       ctx.stroke();
 
       // Linha de acerto
       const hitL = projectLanePoint(0, 1);
       const hitR = projectLanePoint(1, 1);
-      ctx.strokeStyle = specialActive ? "rgba(250, 204, 21, 0.45)" : rgba(palette.snare, 0.3);
-      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(hitL.x, hitL.y);
       ctx.lineTo(hitR.x, hitR.y);
+      ctx.strokeStyle = "#05030a";
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.strokeStyle = specialActive ? "rgba(250, 204, 21, 0.8)" : rgba(palette.snare, 0.55);
+      ctx.lineWidth = 2.5;
       ctx.stroke();
 
       // Linhas de compasso/batida conforme BPM
@@ -2137,31 +2310,38 @@
         ctx.stroke();
       }
 
-      // 5) RECEPTORES NA LINHA DE ACERTO
+      // 5) RECEPTORES NA LINHA DE ACERTO (cel shade: contorno preto e cores chapadas)
+      const INK = "#0b0614";
+      const TAU = Math.PI * 2;
       for (let lane = 0; lane < 5; lane++) {
         laneFlash[lane] = Math.max(0, laneFlash[lane] - dt * 5);
         const c = LANE_COLORS[lane];
         const rp = getReceptorScreenPos(lane);
-        const rw = (m.bottomW / 5) * 0.38;
+        const rw = (m.bottomW / 5) * 0.35;
         const rh = rw * 0.42;
+        const on = lanesHeld[lane] || laneFlash[lane] > 0.1;
+        const ty = rp.y + (on ? rh * 0.2 : 0); // botão afunda ao apertar
+        const sy = rp.y + rh * 0.55;
 
-        ctx.fillStyle = lanesHeld[lane] || laneFlash[lane] > 0.1 ? c.hex : "rgba(255,255,255,0.08)";
-        ctx.strokeStyle = c.hex;
-        ctx.lineWidth = 3;
+        ctx.fillStyle = INK; // silhueta
+        ctx.beginPath(); ctx.ellipse(rp.x, sy, rw + 4, rh + 4, 0, 0, TAU); ctx.fill();
+        ctx.fillRect(rp.x - rw - 4, ty, (rw + 4) * 2, sy - ty);
+        ctx.fillStyle = c.dark; // lateral
+        ctx.beginPath(); ctx.ellipse(rp.x, sy, rw, rh, 0, 0, TAU); ctx.fill();
+        ctx.fillRect(rp.x - rw, ty, rw * 2, sy - ty);
+        ctx.fillStyle = on ? c.hex : "#1d1535"; // topo
+        ctx.beginPath(); ctx.ellipse(rp.x, ty, rw, rh, 0, 0, TAU); ctx.fill();
+        ctx.strokeStyle = INK; ctx.lineWidth = 8; ctx.stroke();
+        ctx.strokeStyle = c.hex; ctx.lineWidth = 3.5; ctx.stroke();
+        ctx.fillStyle = on ? "#ffffff" : "rgba(255,255,255,0.1)"; // brilho duro
         ctx.beginPath();
-        ctx.ellipse(rp.x, rp.y, rw, rh, 0, 0, Math.PI * 2);
+        if (on) ctx.ellipse(rp.x, ty - rh * 0.1, rw * 0.5, rh * 0.42, 0, 0, TAU);
+        else ctx.ellipse(rp.x - rw * 0.2, ty - rh * 0.3, rw * 0.55, rh * 0.28, 0, 0, TAU);
         ctx.fill();
-        ctx.stroke();
-
-        if (laneFlash[lane] > 0.05) {
-          ctx.globalAlpha = laneFlash[lane] * 0.8;
-          ctx.drawImage(sprites.notes[lane], rp.x - rw * 1.4, rp.y - rw * 1.1, rw * 2.8, rw * 2.2);
-          ctx.globalAlpha = 1;
-        }
       }
 
-      // 6) NOTAS + NOTAS CORRIDAS (SUSTAINS) + MOTION BLUR OTIMIZADO
-      const doBlur = settings.motionBlur && settings.quality !== "low" && !IS_MOBILE;
+      // 6) NOTAS + NOTAS CORRIDAS (SUSTAINS) em cel shade
+      const doStreak = settings.motionBlur && settings.quality !== "low" && !IS_MOBILE;
       for (let i = 0; i < notesRuntime.length; i++) {
         const n = notesRuntime[i];
         if (n.hit && !n.holding) continue;
@@ -2170,9 +2350,12 @@
         if (n.time > songMs + approachMs) break;
 
         const laneFrac = (n.lane + 0.5) / 5;
-        const col = n.special ? "#facc15" : LANE_COLORS[n.lane].hex;
+        const L = LANE_COLORS[n.lane];
+        const col = n.special ? "#facc15" : L.hex;
+        const lightC = n.special ? "#fef9c3" : L.light;
+        const darkC = n.special ? "#b45309" : L.dark;
 
-        // Cauda da nota corrida (sustain)
+        // Cauda da nota corrida: contorno, cor chapada, sombra e faixa de brilho
         if (n.duration > 0 && !n.holdDone) {
           const headT = n.holding ? songMs : n.time;
           const dHead = clamp(1 - (headT - songMs) / approachMs, 0, 1.05);
@@ -2180,44 +2363,54 @@
           if (dTail < dHead) {
             const pH = projectLanePoint(laneFrac, dHead);
             const pT = projectLanePoint(laneFrac, dTail);
-            const wH = (pH.trackW / 5) * 0.22;
-            const wT = (pT.trackW / 5) * 0.16;
-
-            ctx.fillStyle = n.holding ? "#ffffff" : col;
-            ctx.globalAlpha = n.holding ? 0.92 : 0.7;
-            ctx.beginPath();
-            ctx.moveTo(pT.x - wT, pT.y);
-            ctx.lineTo(pT.x + wT, pT.y);
-            ctx.lineTo(pH.x + wH, pH.y);
-            ctx.lineTo(pH.x - wH, pH.y);
-            ctx.closePath();
-            ctx.fill();
-            ctx.globalAlpha = 1;
+            const pulse = n.holding ? 1 + 0.16 * Math.sin(songMs * 0.045) : 1;
+            const wH = (pH.trackW / 5) * 0.2 * pulse;
+            const wT = (pT.trackW / 5) * 0.15 * pulse;
+            const poly = (a0, a1) => {
+              ctx.beginPath();
+              ctx.moveTo(pT.x + wT * a0, pT.y);
+              ctx.lineTo(pT.x + wT * a1, pT.y);
+              ctx.lineTo(pH.x + wH * a1, pH.y);
+              ctx.lineTo(pH.x + wH * a0, pH.y);
+              ctx.closePath();
+            };
+            poly(-1, 1);
+            ctx.strokeStyle = INK; ctx.lineWidth = 6; ctx.stroke();
+            ctx.fillStyle = n.holding ? "#ffffff" : col; ctx.fill();
+            ctx.fillStyle = n.holding ? lightC : darkC; poly(0.2, 1); ctx.fill();
+            ctx.fillStyle = n.holding ? col : lightC; poly(-0.62, -0.28); ctx.fill();
           }
         }
 
-        if (n.hit) continue; // cabeça já acertada (só desenha a cauda se estiver segurando)
+        if (n.hit) continue;
 
         const depth = 1 - (n.time - songMs) / approachMs;
         if (depth < 0 || depth > 1.12) continue;
         const pt = projectLanePoint(laneFrac, depth);
-        const rw = (pt.trackW / 5) * 0.36;
+        const rw = (pt.trackW / 5) * 0.34;
         const rh = rw * 0.42;
 
-        // Motion blur otimizado (rastro vertical translúcido conforme velocidade)
-        if (doBlur && depth > 0.25) {
-          const stretch = rw * (0.45 + settings.noteSpeed * 0.32);
-          ctx.globalAlpha = 0.22;
-          ctx.fillStyle = col;
-          ctx.fillRect(pt.x - rw * 0.7, pt.y - stretch, rw * 1.4, stretch);
+        // Riscos de velocidade (no lugar do borrão)
+        if (doStreak && depth > 0.25) {
+          const stretch = rw * (0.7 + settings.noteSpeed * 0.4);
+          ctx.strokeStyle = col;
+          ctx.globalAlpha = 0.55;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(pt.x - rw * 0.45, pt.y - rh);
+          ctx.lineTo(pt.x - rw * 0.45, pt.y - rh - stretch);
+          ctx.moveTo(pt.x + rw * 0.45, pt.y - rh);
+          ctx.lineTo(pt.x + rw * 0.45, pt.y - rh - stretch);
+          ctx.stroke();
           ctx.globalAlpha = 1;
         }
 
         const sprite = n.special ? sprites.fullStar : sprites.full[n.lane];
-        ctx.drawImage(sprite, pt.x - rw * 1.35, pt.y - rw * 1.05, rw * 2.7, rw * 2.1);
+        ctx.drawImage(sprite, pt.x - rw * 1.35, pt.y - rw * 0.95, rw * 2.7, rw * 2.1);
       }
 
       // 7) PARTÍCULAS (POOL FIXO)
+      ctx.lineCap = "round";
       for (let i = 0; i < MAX_PARTICLES; i++) {
         const p = particles[i];
         if (!p.active) continue;
@@ -2229,9 +2422,46 @@
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.vy += 480 * dt;
-        ctx.globalAlpha = p.life / p.maxLife;
-        ctx.fillStyle = p.color;
-        ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
+        // faísca em risco: contorno escuro + cor chapada
+        const tx = p.x - p.vx * 0.035, ty = p.y - p.vy * 0.035;
+        ctx.globalAlpha = Math.min(1, (p.life / p.maxLife) * 1.6);
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = p.size + 3;
+        ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(p.x, p.y); ctx.stroke();
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = p.size;
+        ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(p.x, p.y); ctx.stroke();
+      }
+
+      // Explosões de acerto: anel + estrela de impacto
+      const rwB = (m.bottomW / 5) * 0.35;
+      for (let i = 0; i < MAX_BURSTS; i++) {
+        const b = bursts[i];
+        if (!b.active) continue;
+        b.age += dt;
+        const q = b.age / b.dur;
+        if (q >= 1) { b.active = false; continue; }
+        const e = 1 - (1 - q) * (1 - q);
+        const grow = b.big ? 2.2 : b.small ? 1.1 : 1.6;
+        ctx.globalAlpha = 1 - q;
+        ctx.beginPath();
+        ctx.ellipse(b.x, b.y, rwB * (0.9 + e * grow), rwB * 0.42 * (0.9 + e * grow), 0, 0, TAU);
+        ctx.strokeStyle = INK; ctx.lineWidth = (b.big ? 9 : 7) * (1 - q) + 2; ctx.stroke();
+        ctx.strokeStyle = b.color; ctx.lineWidth = (b.big ? 5 : 3.5) * (1 - q) + 1; ctx.stroke();
+        if (q < 0.6 && !b.small) {
+          const Rr = rwB * (0.5 + e * (b.big ? 1.5 : 1));
+          ctx.beginPath();
+          for (let k = 0; k < 16; k++) {
+            const r = k % 2 ? Rr * 0.45 : Rr;
+            const a = k * Math.PI / 8 + b.rot;
+            const px = b.x + Math.cos(a) * r, py = b.y - rwB * 0.1 + Math.sin(a) * r * 0.6;
+            if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fillStyle = b.big ? "#fef08a" : "#ffffff";
+          ctx.fill();
+          ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
+        }
       }
       ctx.globalAlpha = 1;
       ctx.restore();
@@ -4588,8 +4818,149 @@ void main() {
       glitchRaf = requestAnimationFrame(frame);
     }
 
+    // =========================================================================
+    // FUNDO ANIMADO DO MENU (loop contínuo, sem emenda)
+    // =========================================================================
+    const menuBg = { cv: $("menu-bg"), raf: 0, k: 1 };
+    const menuBgCtx = menuBg.cv.getContext("2d");
+
+    function menuBgFrame(now) {
+      if (gameState !== "menu") { menuBg.raf = 0; return; } // outra tela: para de gastar bateria
+      const W = window.innerWidth, H = window.innerHeight;
+      const k = IS_MOBILE ? 0.6 : 0.85;
+      if (menuBg.cv.width !== Math.ceil(W * k) || menuBg.cv.height !== Math.ceil(H * k)) {
+        menuBg.cv.width = Math.ceil(W * k);
+        menuBg.cv.height = Math.ceil(H * k);
+      }
+      const g = menuBgCtx;
+      g.setTransform(k, 0, 0, k, 0, 0);
+      const t = now / 1000;
+      const beat = Math.pow(Math.max(0, Math.sin(t * Math.PI * 2 * (128 / 60) / 2)), 6); // pulso ~128 BPM
+      const hy = H * 0.58, cx = W / 2;
+
+      const sky = g.createLinearGradient(0, 0, 0, hy);
+      sky.addColorStop(0, "#07050f");
+      sky.addColorStop(0.7, "#1a0b2e");
+      sky.addColorStop(1, "#3b0f4f");
+      g.fillStyle = sky;
+      g.fillRect(0, 0, W, hy);
+
+      // estrelas piscando
+      g.fillStyle = "#ffffff";
+      for (let i = 0; i < 46; i++) {
+        g.globalAlpha = 0.25 + 0.6 * Math.abs(Math.sin(t * (0.6 + seeded(i) * 1.4) + i));
+        g.fillRect(seeded(i + 11) * W, seeded(i + 51) * hy * 0.9, 2, 2);
+      }
+      g.globalAlpha = 1;
+
+      // sol cel shade com listras que descem (loop)
+      const sr = Math.min(W, H) * (0.27 + beat * 0.012);
+      const sy = hy - sr * 0.3;
+      g.save();
+      g.beginPath();
+      g.arc(cx, sy, sr, 0, Math.PI * 2);
+      g.clip();
+      const sun = g.createLinearGradient(0, sy - sr, 0, sy + sr);
+      sun.addColorStop(0, "#fde047");
+      sun.addColorStop(0.5, "#f472b6");
+      sun.addColorStop(1, "#a21caf");
+      g.fillStyle = sun;
+      g.fillRect(cx - sr, sy - sr, sr * 2, sr * 2);
+      g.fillStyle = "#2b0d3f";
+      const gap = sr * 0.15, drift = ((t * 0.12) % 1) * gap;
+      for (let i = 0; i < 9; i++) {
+        const y = sy + sr * 0.05 + i * gap + drift;
+        g.fillRect(cx - sr, y, sr * 2, gap * (0.12 + i * 0.075));
+      }
+      g.restore();
+      g.strokeStyle = "#0b0614";
+      g.lineWidth = 6;
+      g.beginPath();
+      g.arc(cx, sy, sr, 0, Math.PI * 2);
+      g.stroke();
+
+      // chão com grade em perspectiva
+      g.fillStyle = "#12071f";
+      g.fillRect(0, hy, W, H - hy);
+      g.lineWidth = 2;
+      for (let j = -14; j <= 14; j++) {
+        g.strokeStyle = j % 2 ? "rgba(6,182,212,0.55)" : "rgba(236,72,153,0.6)";
+        g.beginPath();
+        g.moveTo(cx + j * W * 0.028, hy);
+        g.lineTo(cx + j * W * 0.2, H);
+        g.stroke();
+      }
+      for (let i = 0; i < 16; i++) {
+        const p = ((i + t * 0.7) % 16) / 16;
+        const y = hy + (H - hy) * Math.pow(p, 2.2);
+        g.strokeStyle = `rgba(236,72,153,${0.15 + p * 0.6})`;
+        g.lineWidth = 1 + p * 2.5;
+        g.beginPath();
+        g.moveTo(0, y);
+        g.lineTo(W, y);
+        g.stroke();
+      }
+      const fade = g.createLinearGradient(0, hy, 0, hy + (H - hy) * 0.25);
+      fade.addColorStop(0, "rgba(59,15,79,0.9)");
+      fade.addColorStop(1, "rgba(59,15,79,0)");
+      g.fillStyle = fade;
+      g.fillRect(0, hy, W, (H - hy) * 0.25);
+
+      // notas cel shade descendo pela pista do fundo
+      const items = [];
+      for (let i = 0; i < 18; i++) {
+        const col = i % 5;
+        const lane = ((i * 7) % 9) - 4;
+        const p = (seeded(i + 90) + t * (0.1 + (i % 3) * 0.02)) % 1;
+        items.push({ p, col, lane, star: i % 9 === 0 });
+      }
+      items.sort((a, b) => a.p - b.p);
+      for (const it of items) {
+        const e = Math.pow(it.p, 2.2);
+        const y = hy + (H - hy) * e;
+        const x = cx + it.lane * (W * 0.028 + (W * 0.172) * e);
+        const size = 10 + 70 * e;
+        g.globalAlpha = Math.min(1, it.p * 4) * 0.95;
+        g.drawImage(it.star ? sprites.fullStar : sprites.full[it.col], x - size * 1.35, y - size * 0.95, size * 2.7, size * 2.1);
+      }
+      g.globalAlpha = 1;
+
+      // brilho do bumbo e vinheta
+      g.fillStyle = `rgba(236,72,153,${beat * 0.1})`;
+      g.fillRect(0, 0, W, H);
+      const vg = g.createRadialGradient(cx, H * 0.5, Math.min(W, H) * 0.3, cx, H * 0.5, Math.max(W, H) * 0.75);
+      vg.addColorStop(0, "rgba(0,0,0,0)");
+      vg.addColorStop(1, "rgba(0,0,0,0.6)");
+      g.fillStyle = vg;
+      g.fillRect(0, 0, W, H);
+      menuBg.raf = requestAnimationFrame(menuBgFrame);
+    }
+    function startMenuBg() {
+      if (!menuBg.raf) menuBg.raf = requestAnimationFrame(menuBgFrame);
+    }
+
+    // Animação curta em todo clique de botão (pulinho + onda)
+    const RIPPLE_COLORS = ["#22d3ee", "#ec4899", "#facc15", "#4ade80", "#c084fc"];
+    let rippleN = 0;
+    document.addEventListener("pointerdown", (e) => {
+      const btn = e.target.closest?.("button, select, summary, input[type=checkbox]");
+      if (!btn || btn.classList.contains("touch-lane-btn") || btn.disabled) return;
+      btn.classList.remove("click-pop");
+      void btn.offsetWidth;
+      btn.classList.add("click-pop");
+      setTimeout(() => btn.classList.remove("click-pop"), 280);
+      const ring = document.createElement("div");
+      ring.className = "click-ripple";
+      ring.style.left = `${e.clientX}px`;
+      ring.style.top = `${e.clientY}px`;
+      ring.style.setProperty("--rc", RIPPLE_COLORS[rippleN++ % RIPPLE_COLORS.length]);
+      document.body.appendChild(ring);
+      setTimeout(() => ring.remove(), 520);
+    }, true);
+
     // Inicialização
     initSprites();
+    startMenuBg();
     applyKeyLabelsToUI();
   })();
   </script>
