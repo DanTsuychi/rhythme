@@ -1797,6 +1797,7 @@
       v.src = URL.createObjectURL(new Blob([base64ToUint8ArrayChunked(data)], { type: "video/mp4" }));
       document.body.appendChild(v); // o iPhone precisa dele na página
       bgVideo = v;
+      ambi = null;
     }
     // Fora da música (pausa, menu, contagem) o vídeo fica parado
     setInterval(() => { if (bgVideo && gameState !== "playing") bgVideo.pause(); }, 100);
@@ -1816,6 +1817,80 @@
       const k = Math.max((m.w + 48) / v.videoWidth, (m.h + 48) / v.videoHeight);
       const w = v.videoWidth * k, h = v.videoHeight * k;
       ctx.drawImage(v, (m.w - w) / 2, (m.h - h) / 2, w, h);
+    }
+
+    // ---------- Ambilight: cores predominantes do vídeo ----------
+    const ambiCanvas = document.createElement("canvas");
+    ambiCanvas.width = 32; ambiCanvas.height = 18;
+    const ambiCtx = ambiCanvas.getContext("2d", { willReadFrequently: true });
+    let ambi = null; // { cur, goal, sampled, drawn }
+
+    // Agrupa os pixels por matiz e devolve 3 cores vivas, da mais para a menos presente
+    function ambiColors(px) {
+      const bins = Array.from({ length: 24 }, () => [0, 0, 0, 0]); // peso, r, g, b
+      for (let i = 0; i < px.length; i += 4) {
+        const r = px[i], g = px[i + 1], b = px[i + 2];
+        const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+        if (max < 40 || d / max < 0.2) continue; // ignora preto, branco e cinza
+        const h = max === r ? (g - b) / d + 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+        const bin = bins[Math.floor(h * 4) % 24], w = (d / max) * (max / 255);
+        bin[0] += w; bin[1] += r * w; bin[2] += g * w; bin[3] += b * w;
+      }
+      const picked = [];
+      bins.map((bin, i) => ({ bin, i }))
+        .filter((c) => c.bin[0] > 2)
+        .sort((a, b) => b.bin[0] - a.bin[0])
+        .forEach((c) => {
+          const far = picked.every((p) => Math.min(Math.abs(p.i - c.i), 24 - Math.abs(p.i - c.i)) >= 3);
+          if (far && picked.length < 3) picked.push(c);
+        });
+      // Clareia até o brilho máximo para a luz não sumir em cenas escuras
+      const colors = picked.map(({ bin }) => {
+        const rgb = [bin[1], bin[2], bin[3]].map((v) => v / bin[0]);
+        const max = Math.max(...rgb), min = Math.min(...rgb);
+        const sat = Math.max(0.7, (max - min) / max);
+        return rgb.map((v) => 255 * (1 - sat * ((max - v) / (max - min))));
+      });
+      if (!colors.length) return [[220, 230, 255], [150, 170, 220], [190, 200, 240]]; // cena preto e branco
+      const [r, g, b] = colors[0];
+      while (colors.length < 3) colors.push(colors.length === 1 ? [(r + 255) / 2, (g + 255) / 2, (b + 255) / 2] : [r * 0.7, g * 0.7, b * 0.7]);
+      return colors; // [bumbo, voz, caixa]
+    }
+
+    function ambiPalette(base) {
+      const v = bgVideo, now = performance.now();
+      if (!ambi) ambi = { cur: null, goal: null, sampled: 0, drawn: now };
+      if (v.readyState >= 2 && now - ambi.sampled > 100) { // 10 leituras por segundo
+        ambiCtx.drawImage(v, 0, 0, 32, 18);
+        ambi.goal = ambiColors(ambiCtx.getImageData(0, 0, 32, 18).data);
+        ambi.sampled = now;
+      }
+      if (!ambi.goal) return base;
+      // Transição suave para não piscar nos cortes do clipe
+      const k = 1 - Math.exp(-(now - ambi.drawn) / 220);
+      ambi.drawn = now;
+      ambi.cur = ambi.cur ? ambi.cur.map((c, i) => c.map((x, j) => x + (ambi.goal[i][j] - x) * k)) : ambi.goal;
+      const [bass, vocal, snare] = ambi.cur.map((c) => "#" + c.map((x) => Math.round(x).toString(16).padStart(2, "0")).join(""));
+      return { ...base, bass, snare, vocal };
+    }
+
+    // Halo nas bordas da tela, como a fita de LED atrás de uma TV
+    function drawAmbiGlow(ctx, m, palette) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const spots = [
+        [0, m.h * 0.6, palette.bass, dsp.kickPulse],
+        [m.w, m.h * 0.6, palette.vocal, dsp.vocalSmooth],
+        [m.w / 2, 0, palette.snare, dsp.snarePulse]
+      ];
+      for (const [x, y, color, level] of spots) {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, Math.max(m.w, m.h) * 0.55);
+        g.addColorStop(0, rgba(color, 0.22 + clamp(level, 0, 1) * 0.3));
+        g.addColorStop(1, rgba(color, 0));
+        ctx.fillStyle = g;
+        ctx.fillRect(-30, -30, m.w + 60, m.h + 60);
+      }
+      ctx.restore();
     }
 
     // Luz DSP: halo largo e fraco + fio forte, piscando com a música
@@ -1872,7 +1947,7 @@
       resetStems(activeChart.stems);
       activePalette = readPalette(activeChart.palette);
       // Noir: notas, botões, vídeo, HUD e efeitos, tudo em preto e branco
-      $("game-view").style.filter = isNoir(activePalette) ? "grayscale(1)" : "";
+      $("game-view").style.filter = !activePalette.ambilight && isNoir(activePalette) ? "grayscale(1)" : "";
       sceneFrame = 0;
       pauseCount = 0;
       penalty = 0;
@@ -2527,11 +2602,15 @@
       ctx.translate(shakeX, shakeY);
 
       // Cenário (clarão, luzes e sombras) em baixa resolução; a letra vai por cima
-      const palette = activePalette;
+      const ambiOn = Boolean(bgVideo && activePalette.ambilight);
+      const palette = ambiOn ? ambiPalette(activePalette) : activePalette;
       const is3d = !bgVideo && settings.gfxMode === "3d" && window.THREE && !w3Failed; // com vídeo, pista 2D
       // com o céu 3D ligado, a camada 2D de luzes ficaria escondida: nem é calculada
       const noir = isNoir(palette);
-      if (bgVideo) drawBgVideo(ctx, m);
+      if (bgVideo) {
+        drawBgVideo(ctx, m);
+        if (ambiOn) drawAmbiGlow(ctx, m, palette);
+      }
       else if (noir) { ctx.fillStyle = "#000"; ctx.fillRect(-30, -30, m.w + 60, m.h + 60); }
       if (noir && !is3d) drawNoirSpots(ctx, m, songMs, palette);
       if (!bgVideo && !noir && !(is3d && fx3("sky"))) {
@@ -3560,9 +3639,10 @@
       "Alerta vermelho": { bass: "#b91c1c", snare: "#ffffff", vocal: "#ef4444", lyric: "#ffffff" }
     };
     const safeColor = (c, fallback) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : fallback);
-    const readPalette = (p) => Object.fromEntries(
-      Object.entries(DEFAULT_PALETTE).map(([k, v]) => [k, safeColor(p?.[k], v)])
-    );
+    const readPalette = (p) => ({
+      ...Object.fromEntries(Object.entries(DEFAULT_PALETTE).map(([k, v]) => [k, safeColor(p?.[k], v)])),
+      ...(p?.ambilight === true ? { ambilight: true } : {}) // luzes seguem o vídeo da chart
+    });
     // Noir: bumbo, caixa e voz em tons de cinza
     const isNoir = (p) => [p.bass, p.snare, p.vocal].every((c) => /^#([0-9a-f]{2})\1\1$/i.test(c));
     // Holofotes noir 2D: saem das bordas da pista para fora, brilham com a voz e varrem 1 vez por compasso
