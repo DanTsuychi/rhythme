@@ -691,8 +691,23 @@
         return ctx;
       }
       const latency = () => Math.min(ctx?.outputLatency || ctx?.baseLatency || 0, 0.3);
+      // No Android o relógio do áudio anda em degraus (20 a 40 ms), o que parece 30 fps.
+      // Entre um degrau e outro, o relógio da tela completa o movimento.
+      let smooth = null; // { audio, perf }
+      function clockNow() {
+        const real = ctx.currentTime, perf = performance.now();
+        if (ctx.state !== "running") { smooth = null; return real; }
+        if (!smooth) smooth = { audio: real, perf, last: real };
+        let estimate = smooth.audio + (perf - smooth.perf) / 1000;
+        const error = real - estimate;
+        if (Math.abs(error) > 0.1) { smooth = { audio: real, perf, last: real }; return real; }
+        smooth.audio += error * 0.05; // correção lenta, sem tranco
+        estimate += error * 0.05;
+        smooth.last = Math.max(smooth.last, estimate); // nunca volta para trás
+        return smooth.last;
+      }
       const position = () => (playing && !preparing
-        ? clamp(pos + Math.max(0, ctx.currentTime - startedAt - latency()) * rate, 0, buffer.duration)
+        ? clamp(pos + Math.max(0, clockNow() - startedAt - latency()) * rate, 0, buffer.duration)
         : pos);
 
       function stopSource() {
@@ -711,6 +726,7 @@
         if (rate !== 1 && !stretched) source.playbackRate.value = rate;
         source.connect(c.destination);
         startedAt = c.currentTime + 0.02;
+        smooth = null;
         source.onended = () => { playing = false; pos = buffer.duration; source = null; api.onstop?.(); };
         source.start(startedAt, Math.min(stretched ? pos / rate : pos, source.buffer.duration));
         watchTime = c.currentTime;
@@ -1074,12 +1090,15 @@
       } catch {}
     }
 
-    let edDrawnAt = 0;
+    let edDrawnAt = 0, edBusyUntil = 0;
+    for (const type of ["pointerdown", "pointermove", "pointerup", "wheel", "keydown", "input", "change", "click"]) {
+      window.addEventListener(type, () => { edBusyUntil = performance.now() + 1500; }, { capture: true, passive: true });
+    }
     function edRenderLoop(now = performance.now()) {
       edRafId = requestAnimationFrame(edRenderLoop);
       edAudio.watch(now);
-      // parado, 20 quadros por segundo bastam e o celular respira
-      if (edAudio.paused && !edDragging && now - edDrawnAt < 50) return;
+      // 60 fps tocando ou mexendo; só economiza bateria quando está parado e sem toque
+      if (edAudio.paused && !edDragging && now > edBusyUntil && now - edDrawnAt < 100) return;
       edDrawnAt = now;
       const w = edCanvas.clientWidth;
       const h = edCanvas.clientHeight;
