@@ -256,6 +256,12 @@
       #touch-special-btn { left: 6px; right: auto; bottom: 90px !important; }
     }
 
+    /* Pausa em tela baixa (celular deitado): duas colunas, tudo visível */
+    @media (max-height: 500px) {
+      #pause-card { display: grid; grid-template-columns: 1fr 1fr; max-width: 26rem; padding: 14px; gap: 8px; }
+      #pause-card h2, #pause-card p, #btn-pause-resume { grid-column: 1 / -1; }
+    }
+
     /* Rasgo na imagem durante a transição de glitch */
     body.fx-tear > section:not(.hidden-view), body.fx-tear > [id$="-modal"]:not(.hidden-view) { animation: viewTear .16s steps(1, end) infinite; }
     @keyframes viewTear {
@@ -477,7 +483,7 @@
 
     <!-- MENU DE PAUSA -->
     <div id="pause-modal" class="hidden-view fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4">
-      <div class="neon-card rounded-3xl p-6 w-full max-w-xs text-center flex flex-col gap-3">
+      <div id="pause-card" class="neon-card rounded-3xl p-6 w-full max-w-xs text-center flex flex-col gap-3">
         <h2 class="text-2xl font-black text-white">Pausado</h2>
         <p id="pause-penalty" class="text-sm font-bold text-rose-300"></p>
         <button id="btn-pause-resume" class="btn-arcade py-3 rounded-2xl font-bold bg-emerald-500 text-slate-950">Continuar</button>
@@ -545,6 +551,15 @@
               <option value="3d">3D Cel Shade Cyberpunk (strobos a 100%)</option>
             </select>
             <span class="text-slate-400">O 3D usa mais bateria e tem luzes piscando com força.</span>
+          </label>
+
+          <div id="cfg-3d" class="hidden-view sm:col-span-2 grid grid-cols-2 gap-2 text-xs bg-white/5 border border-fuchsia-400/25 rounded-2xl p-3">
+            <span class="col-span-2 font-bold uppercase tracking-wider text-fuchsia-300">Efeitos do 3D</span>
+          </div>
+
+          <label class="flex flex-col gap-1 text-xs sm:col-span-2">
+            <span class="font-bold text-slate-300">Transparência da pista: <span id="cfg-alpha-val" class="text-fuchsia-300">0%</span></span>
+            <input id="cfg-alpha" type="range" min="0" max="90" step="5" value="0" class="accent-fuchsia-500 mt-1" />
           </label>
 
           <label class="flex flex-col gap-1 text-xs">
@@ -869,6 +884,11 @@
       quality: "high", // low | medium | high
       engine: "webgl", // webgl | canvas (motor das luzes do palco)
       gfxMode: "2d", // 2d | 3d
+      trackAlpha: 0, // transparência da pista em % (0 a 90)
+      // efeitos do 3D: 0 desligado, 1 baixo, 2 médio, 3 alto
+      fx3d: window.matchMedia("(pointer: coarse)").matches
+        ? { ao: 1, sky: 2, shadows: 1, scatter: 2, particles: 2, volumetric: 2, motionblur: 2, color: 2, rt: 0 }
+        : { ao: 2, sky: 3, shadows: 2, scatter: 2, particles: 3, volumetric: 2, motionblur: 2, color: 2, rt: 2 },
       noteSpeed: 1.6,
       offsetMs: 0,
       motionBlur: true,
@@ -876,6 +896,7 @@
     };
 
     const IS_MOBILE = window.matchMedia("(pointer: coarse)").matches;
+    const APPROACH_MS = 2300; // tempo na tela em 1x (pista longa: as notas aparecem antes)
     const HIT_WINDOWS = { perfect: 45, good: 95, ok: 145 };
 
     // Utilidades rápidas
@@ -916,6 +937,7 @@
         return {
           ...structuredClone(DEFAULT_SETTINGS),
           ...parsed,
+          fx3d: { ...DEFAULT_SETTINGS.fx3d, ...parsed.fx3d },
           keys: Array.isArray(parsed.keys) && parsed.keys.length === 5 ? parsed.keys : [...DEFAULT_SETTINGS.keys]
         };
       } catch {
@@ -1760,6 +1782,7 @@
     async function startCountdown(resuming = false) {
       const token = ++countdownToken;
       gameState = "countdown";
+      resumingCount = resuming;
       cancelAnimationFrame(rafId);
       clock = null;
       $("countdown").classList.remove("hidden-view");
@@ -1855,6 +1878,8 @@
       $("countdown").classList.add("hidden-view");
       clock = null;
       watchTime = -1;
+      watchAt = performance.now();
+      stallTries = 0;
       gameState = "playing";
       const token = countdownToken;
       gameAudio.play().catch(() => {
@@ -1870,18 +1895,34 @@
       rafId = requestAnimationFrame(gameLoop);
     }
 
-    let watchTime = -1, watchAt = 0;
-    // O áudio parou de andar: pausa sem cobrar pontos (e, se era Web Audio, troca de motor)
+    let watchTime = -1, watchAt = 0, stallTries = 0;
+    // O áudio parou de andar: tenta religar sozinho; só mostra a pausa se não voltar
     function audioStalled() {
+      releaseAllLanes();
+      if (stallTries++ < 2) {
+        gameAudio.pause();
+        watchAt = performance.now();
+        gameAudio.play().catch(() => {});
+        rafId = requestAnimationFrame(gameLoop);
+        return;
+      }
+      stallTries = 0;
       gameState = "paused";
       gameAudio.pause();
-      releaseAllLanes();
       gameAudio.fallback();
       $("pause-penalty").textContent = "O áudio travou. Toque em Continuar (sem perder pontos).";
       $("pause-modal").classList.remove("hidden-view");
     }
 
+    let resumingCount = false;
     function pauseGame() {
+      // dá para pausar de novo durante o 3, 2, 1 (sem cobrar outra vez)
+      if (gameState === "countdown" && resumingCount) {
+        cancelCountdown();
+        gameState = "paused";
+        $("pause-modal").classList.remove("hidden-view");
+        return;
+      }
       if (gameState !== "playing") return;
       gameState = "paused";
       gameAudio.pause();
@@ -1907,7 +1948,8 @@
       $("pause-modal").classList.add("hidden-view");
       document.activeElement?.blur?.();
       keepFullscreen();
-      gameAudio.unlock();
+      // Player nativo (iPhone): já foi liberado; o play/pause de "destravar" atrapalha a retomada
+      if (!gameAudio.usesElement) gameAudio.unlock();
       // Notas já perdidas não reaparecem no trecho repetido; as acertadas também não
       notesRuntime.forEach((n) => { if (n.missed) n.gone = true; });
       gameAudio.currentTime = Math.max(0, gameAudio.currentTime - RESUME_REWIND_S);
@@ -2090,12 +2132,15 @@
       }
 
       const pt = getReceptorScreenPos(note.lane);
-      spawnParticles(pt.x, pt.y, note.special ? "#facc15" : LANE_COLORS[note.lane].hex, note.special ? 18 : 10, note.special ? 310 : 210);
+      if (usesSparks3D()) burst3D(note.lane, note.special ? "#facc15" : LANE_COLORS[note.lane].hex, note.special);
+      else spawnParticles(pt.x, pt.y, note.special ? "#facc15" : LANE_COLORS[note.lane].hex, note.special ? 18 : 10, note.special ? 310 : 210);
       spawnBurst(pt.x, pt.y, note.special ? "#facc15" : LANE_COLORS[note.lane].hex, note.special);
       showJudgment(type);
       checkComboPopups(combo);
       updateHUD();
     }
+
+    const usesSparks3D = () => settings.gfxMode === "3d" && w3?.stage && !w3Failed && fx3("particles") > 0;
 
     function registerMiss(note) {
       note.missed = true;
@@ -2157,11 +2202,13 @@
       const w = window.innerWidth;
       const h = window.innerHeight;
       const isMobile = w < 640;
-      const topY = h * 0.14;
-      const hitY = h - (isMobile ? 110 : 100);
+      const lying = IS_MOBILE && w > h && h < 600; // celular deitado
+      const topY = h * (lying ? 0.13 : 0.14);
+      const hitY = h - (lying ? 68 : isMobile ? 110 : 100);
       // bottomW = largura das 5 pistas na linha de acerto (onde ficam os botões)
-      const bottomW = Math.min(w * (isMobile ? 0.9 : 0.8), 900);
-      const topW = bottomW * 0.3;
+      const bottomW = lying ? Math.min(w * 0.52, h * 1.2) : Math.min(w * (isMobile ? 0.9 : 0.8), 900);
+      // horizonte estreito = pista mais comprida
+      const topW = bottomW * (lying ? 0.12 : 0.15);
       const cx = w * 0.5;
       // a largura cresce em linha reta (igual às notas) e continua até o fim da tela
       const slope = (bottomW - topW) / (hitY - topY);
@@ -2291,7 +2338,8 @@
       }
       const heard = gameAudio.currentTime;
       if (heard !== watchTime) { watchTime = heard; watchAt = now; }
-      else if (now - watchAt > 1500) return audioStalled();
+      // logo após o play o celular pode demorar para começar: mais tolerância
+      else if (now - watchAt > (gameAudio.currentTime < 0.05 || gameAudio.usesElement ? 4000 : 2000)) return audioStalled();
 
       rafId = requestAnimationFrame(gameLoop);
     }
@@ -2308,13 +2356,41 @@
 
       // Cenário (clarão, luzes e sombras) em baixa resolução; a letra vai por cima
       const palette = activePalette;
-      const scene = (settings.engine !== "canvas" && renderSceneGL(m, songMs, palette)) || updateScene(m, songMs, palette);
-      ctx.drawImage(scene, -24, -24, m.w + 48, m.h + 48);
-      drawLyrics(ctx, m, palette);
+      const is3d = settings.gfxMode === "3d" && window.THREE && !w3Failed;
+      // com o céu 3D ligado, a camada 2D de luzes ficaria escondida: nem é calculada
+      if (!(is3d && fx3("sky"))) {
+        const scene = (settings.engine !== "canvas" && renderSceneGL(m, songMs, palette)) || updateScene(m, songMs, palette);
+        ctx.drawImage(scene, -24, -24, m.w + 48, m.h + 48);
+      }
+      if (!is3d) drawLyrics(ctx, m, palette);
 
       const frame3d = settings.gfxMode === "3d" ? render3D(m, songMs, palette) : null;
       if (frame3d) {
         ctx.drawImage(frame3d, 0, 0, m.w, m.h);
+        // Letra: inteira fora da pista; dentro dela, conforme a transparência escolhida
+        const trackShape = () => {
+          ctx.moveTo(m.cx - m.topW / 2 - m.pad * 0.25, m.topY);
+          ctx.lineTo(m.cx + m.topW / 2 + m.pad * 0.25, m.topY);
+          const half = (m.topW + m.slope * (m.h - m.topY)) / 2 + m.pad;
+          ctx.lineTo(m.cx + half, m.h);
+          ctx.lineTo(m.cx - half, m.h);
+          ctx.closePath();
+        };
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(-30, -30, m.w + 60, m.h + 60);
+        trackShape();
+        ctx.clip("evenodd");
+        drawLyrics(ctx, m, palette);
+        ctx.restore();
+        if (settings.trackAlpha) {
+          ctx.save();
+          ctx.beginPath();
+          trackShape();
+          ctx.clip();
+          drawLyrics(ctx, m, palette, settings.trackAlpha / 100);
+          ctx.restore();
+        }
         for (let lane = 0; lane < 5; lane++) laneFlash[lane] = Math.max(0, laneFlash[lane] - dt * 5);
       } else {
       // 4) CORPO DA PISTA EM PERSPECTIVA 3D
@@ -2324,7 +2400,9 @@
       const padAt = (y) => m.pad * (0.25 + 0.75 * Math.max(0, (y - m.topY) / (m.hitY - m.topY)));
       const edgeTop = m.topW * 0.5 + padAt(m.topY);
       const edgeBot = widthAt(m.h) * 0.5 + padAt(m.h);
+      const trackOpacity = 1 - settings.trackAlpha / 100;
       ctx.fillStyle = specialActive ? "rgba(42, 28, 12, 0.95)" : "rgba(12, 8, 24, 0.94)";
+      ctx.globalAlpha = trackOpacity;
       ctx.beginPath();
       ctx.moveTo(m.cx - edgeTop, m.topY);
       ctx.lineTo(m.cx + edgeTop, m.topY);
@@ -2332,6 +2410,7 @@
       ctx.lineTo(m.cx - edgeBot, m.h);
       ctx.closePath();
       ctx.fill();
+      ctx.globalAlpha = 1;
 
       // Bordas laterais: contorno preto grosso + neon por cima (cel shade)
       const botW = widthAt(m.h);
@@ -2392,12 +2471,12 @@
       // Linhas de compasso/batida conforme BPM
       const bpm = Number(activeChart.bpm) || 120;
       const beatMs = 60000 / bpm;
-      const approachMs = 1750 / settings.noteSpeed;
+      const approachMs = APPROACH_MS / settings.noteSpeed;
       const beatStart = Number(activeChart.beatOffsetMs) || 0;
       const firstBeat = Math.max(0, Math.floor((songMs - beatStart) / beatMs));
       ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
       ctx.lineWidth = 1.5;
-      for (let b = firstBeat; b < firstBeat + 12; b++) {
+      for (let b = firstBeat; b < firstBeat + 24; b++) {
         const bTime = beatStart + b * beatMs;
         const depth = 1 - (bTime - songMs) / approachMs;
         if (depth < 0 || depth > 1.08) continue;
@@ -3235,6 +3314,7 @@
     $("btn-open-editor").addEventListener("click", () => openEditor(false));
 
     // Pausa e Resultados
+    $("btn-game-pause").addEventListener("pointerdown", (e) => { e.preventDefault(); pauseGame(); });
     $("btn-game-pause").addEventListener("click", pauseGame);
     $("btn-pause-resume").addEventListener("click", resumeGame);
     $("btn-pause-restart").addEventListener("click", restartWithBrush);
@@ -3511,9 +3591,32 @@
       renderKeybindGrid();
     }, true);
 
+    // Seletores dos efeitos 3D (só aparecem com o visual 3D escolhido)
+    const FX3D_LABELS = {
+      ao: "Oclusão de ambiente", sky: "Céu HDR", shadows: "Sombra suave", scatter: "Dispersão de luz",
+      particles: "Partículas 3D", volumetric: "Luz volumétrica", motionblur: "Motion blur das notas",
+      color: "Correção de cores", rt: "Raio traçado (simulado)"
+    };
+    for (const [key, label] of Object.entries(FX3D_LABELS)) {
+      const wrap = document.createElement("label");
+      wrap.className = "flex flex-col gap-1";
+      wrap.innerHTML = `<span class="text-slate-300 font-semibold">${label}</span>
+        <select id="cfg-fx-${key}" class="bg-slate-900 border border-white/20 rounded-lg px-2 py-1.5 text-white">
+          <option value="0">Desligado</option><option value="1">Baixo</option><option value="2">Médio</option><option value="3">Alto</option>
+        </select>`;
+      $("cfg-3d").appendChild(wrap);
+    }
+    const toggleFx3dPanel = () => $("cfg-3d").classList.toggle("hidden-view", $("cfg-mode").value !== "3d");
+    $("cfg-mode").addEventListener("change", toggleFx3dPanel);
+    $("cfg-alpha").addEventListener("input", (e) => $("cfg-alpha-val").textContent = `${e.target.value}%`);
+
     function openSettings() {
       $("cfg-mode").value = settings.gfxMode === "3d" ? "3d" : "2d";
       $("cfg-quality").value = settings.quality;
+      for (const key of Object.keys(FX3D_LABELS)) $(`cfg-fx-${key}`).value = String(fx3(key));
+      $("cfg-alpha").value = settings.trackAlpha;
+      $("cfg-alpha-val").textContent = `${settings.trackAlpha}%`;
+      toggleFx3dPanel();
       $("cfg-engine").value = settings.engine === "canvas" ? "canvas" : "webgl";
       $("cfg-speed").value = settings.noteSpeed;
       $("cfg-speed-val").textContent = `${settings.noteSpeed.toFixed(1)}x`;
@@ -3555,6 +3658,8 @@
     $("btn-save-settings").addEventListener("click", () => {
       settings.gfxMode = $("cfg-mode").value;
       settings.quality = $("cfg-quality").value;
+      settings.fx3d = Object.fromEntries(Object.keys(FX3D_LABELS).map((key) => [key, Number($(`cfg-fx-${key}`).value)]));
+      settings.trackAlpha = Number($("cfg-alpha").value);
       settings.engine = $("cfg-engine").value;
       settings.noteSpeed = Number($("cfg-speed").value);
       settings.offsetMs = Number($("cfg-offset").value);
@@ -4310,7 +4415,7 @@
     }
 
     const LYRIC_LEAD = 300; // ms: as palavras começam a voar um pouco antes do verso
-    function drawLyrics(ctx, m, palette) {
+    function drawLyrics(ctx, m, palette, fade = 1) {
       const lines = activeChart?.lyrics;
       if (!Array.isArray(lines) || !lines.length) return;
       const now = audioClock() * 1000 - settings.offsetMs + LYRIC_LEAD;
@@ -4323,7 +4428,7 @@
         const age = now - line.time;
         const end = Math.min(lines[i + 1] ? lines[i + 1].time - line.time : 6000, 8000);
         const fadeOut = age <= end ? 1 : 1 - (age - end) / 900;
-        const alpha = clamp(fadeOut, 0, 1) * (i === current ? 0.92 : 0.45);
+        const alpha = clamp(fadeOut, 0, 1) * (i === current ? 0.92 : 0.45) * fade;
         if (alpha <= 0) continue;
         const l = verseWords(ctx, line, i, m, palette);
         const k = l.scale * (1 + dsp.kickPulse * 0.025);
@@ -5107,7 +5212,7 @@ void main() {
     }
 
     // =========================================================================
-    // VISUAL 3D CEL SHADE CYBERPUNK (Three.js, carregado só quando escolhido)
+    // VISUAL 3D CYBERPUNK (Three.js): cidade, céu HDR, sombras, pós-processamento
     // O chão usa a mesma perspectiva da pista 2D: toques e tempo de acerto não mudam.
     // =========================================================================
     const THREE_URL = "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js";
@@ -5127,16 +5232,246 @@ void main() {
       return threePromise;
     }
 
+    // Nível de um efeito 3D: 0 desligado, 1 baixo, 2 médio, 3 alto
+    const fx3 = (key) => clamp(Number(settings.fx3d?.[key] ?? DEFAULT_SETTINGS.fx3d[key]) || 0, 0, 3);
+    const fxSignature = () => Object.keys(DEFAULT_SETTINGS.fx3d).map(fx3).join("");
+
+    const POST_VERT = "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }";
+
+    // Céu HDR procedural (valores acima de 1.0 alimentam a dispersão de luz)
+    const SKY_FRAG = `
+varying vec2 vUv;
+uniform float uTime, uKick, uSnare, uHorizon, uDetail, uAspect;
+uniform vec3 uBass, uSnareCol, uVocal;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+void main() {
+  float up = (vUv.y - uHorizon) / max(0.05, 1.0 - uHorizon);
+  float h = clamp(up, 0.0, 1.0);
+  vec3 col = mix(vec3(0.16, 0.05, 0.22), vec3(0.008, 0.008, 0.035), pow(h, 0.55));
+  col += uBass * exp(-abs(up) * 3.5) * (0.45 + uKick * 0.9);
+  vec2 p = vec2((vUv.x - 0.5) * uAspect, vUv.y - uHorizon);
+  float d = length(p - vec2(0.0, 0.07));
+  col += mix(uVocal, vec3(1.0), 0.35) * (smoothstep(0.062, 0.055, d) * 2.2 + exp(-d * 11.0) * 0.6);
+  if (uDetail > 1.5) {
+    float c = noise(p * vec2(4.0, 14.0) + vec2(uTime * 0.03, 0.0)) * 0.65 + noise(p * vec2(11.0, 30.0) - vec2(uTime * 0.05, 0.0)) * 0.35;
+    col += mix(uBass, uSnareCol, noise(p * 3.0)) * smoothstep(0.52, 0.9, c) * h * 0.55;
+  }
+  vec2 cell = floor(gl_FragCoord.xy / 2.0);
+  col += step(0.996, hash(cell)) * step(0.05, up) * (0.5 + 0.5 * sin(uTime * 3.0 + hash(cell + 7.0) * 30.0)) * min(uDetail, 2.0) * 0.6;
+  col += uSnareCol * uSnare * 0.22 * (1.0 - h * 0.6);
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+    // Dispersão de luz: separa o que brilha e borra em duas direções
+    const BRIGHT_FRAG = `
+varying vec2 vUv;
+uniform sampler2D tMap;
+void main() {
+  vec4 c = texture2D(tMap, vUv);
+  float l = max(c.r, max(c.g, c.b));
+  gl_FragColor = vec4(c.rgb * smoothstep(0.62, 1.1, l), 1.0);
+}`;
+    const BLUR_FRAG = `
+varying vec2 vUv;
+uniform sampler2D tMap;
+uniform vec2 uDir;
+void main() {
+  vec3 c = texture2D(tMap, vUv).rgb * 0.227;
+  c += (texture2D(tMap, vUv + uDir * 1.385).rgb + texture2D(tMap, vUv - uDir * 1.385).rgb) * 0.316;
+  c += (texture2D(tMap, vUv + uDir * 3.231).rgb + texture2D(tMap, vUv - uDir * 3.231).rgb) * 0.070;
+  gl_FragColor = vec4(c, 1.0);
+}`;
+
+    // Composição final: oclusão de ambiente, reflexos (raio simulado), bloom e correção de cor
+    const FINAL_FRAG = `
+varying vec2 vUv;
+uniform sampler2D tScene, tDepth, tBloom;
+uniform vec2 uTexel;
+uniform mat4 uProj, uInvProj;
+uniform float uCamH, uTime, uKick;
+
+vec3 viewPos(vec2 uv) {
+  float d = texture2D(tDepth, uv).x;
+  vec4 v = uInvProj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+  return v.xyz / v.w;
+}
+// 1/z é linear na tela em superfícies planas: só quinas e contatos escurecem
+float invZ(vec2 uv) {
+  if (texture2D(tDepth, uv).x > 0.99999) return 0.0;
+  return 1.0 / max(0.05, -viewPos(uv).z);
+}
+
+void main() {
+  vec4 src = texture2D(tScene, vUv);
+  vec3 col = src.rgb;
+  float alpha = src.a;
+  float depth = texture2D(tDepth, vUv).x;
+
+#if AO_PAIRS > 0
+  if (depth < 0.99999) {
+    float c = invZ(vUv), occ = 0.0;
+    for (int i = 0; i < AO_PAIRS; i++) {
+      float a = float(i) * 3.14159 / float(AO_PAIRS) + 0.4;
+      float r = 4.0 + mod(float(i), 3.0) * 4.0;
+      vec2 o = vec2(cos(a), sin(a)) * r * uTexel;
+      float k = ((invZ(vUv + o) + invZ(vUv - o)) * 0.5 - c) / max(c, 0.0001);
+      occ += clamp(k * 22.0, 0.0, 1.0) * (1.0 - smoothstep(0.08, 0.3, k));
+    }
+    col *= 1.0 - min(0.75, occ / float(AO_PAIRS) * AO_STRENGTH);
+  }
+#endif
+
+#if RT_STEPS > 0
+  if (depth < 0.99999) {
+    vec3 p = viewPos(vUv);
+    if (abs(p.y + uCamH) < 0.14) {
+      vec3 v = normalize(p);
+      vec3 r = vec3(v.x, -v.y, v.z);
+      float stepLen = max(0.12, -p.z * 1.6 / float(RT_STEPS));
+      vec3 q = p;
+      for (int i = 0; i < RT_STEPS; i++) {
+        q += r * stepLen * (1.0 + float(i) * 3.0 / float(RT_STEPS));
+        vec4 h = uProj * vec4(q, 1.0);
+        vec2 uv = h.xy / h.w * 0.5 + 0.5;
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
+        if (texture2D(tDepth, uv).x > 0.99999) continue;
+        vec3 s = viewPos(uv);
+        float behind = s.z - q.z;
+        if (behind > 0.0 && behind < stepLen * 4.0 && s.y + uCamH > 0.12) {
+          float fres = 0.25 + 0.6 * pow(1.0 - abs(v.y), 2.0);
+          float fade = 1.0 - float(i) / float(RT_STEPS);
+          col += texture2D(tScene, uv).rgb * fres * (0.4 + fade * 0.6) * 0.7;
+          break;
+        }
+      }
+    }
+  }
+#endif
+
+#if BLOOM > 0
+  vec3 glow = texture2D(tBloom, vUv).rgb * BLOOM_STRENGTH * (1.0 + uKick * 0.5);
+  col += glow;
+  alpha = max(alpha, clamp(max(glow.r, max(glow.g, glow.b)), 0.0, 1.0));
+#endif
+
+#if GRADE > 0
+  float lum = dot(col, vec3(0.299, 0.587, 0.114));
+  col = max(vec3(0.0), mix(vec3(lum), col, 1.14));
+  col = (col - 0.18) * 1.07 + 0.18;
+  #if GRADE > 1
+    // curva filmica + sombras frias e altas luzes quentes
+    col = max(col, 0.0);
+    vec3 film = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+    col = mix(col, film, 0.6);
+    col += mix(vec3(-0.01, 0.005, 0.03), vec3(0.025, 0.005, -0.015), smoothstep(0.1, 0.8, lum)) * alpha;
+  #endif
+  #if GRADE > 2
+    vec2 e = (vUv - 0.5);
+    float ab = dot(e, e) * 0.008;
+    col.r = mix(col.r, texture2D(tScene, vUv + e * ab).r, 0.5);
+    col.b = mix(col.b, texture2D(tScene, vUv - e * ab).b, 0.5);
+    col *= 1.0 - dot(e, e) * 0.45;
+    col += (fract(sin(dot(vUv + fract(uTime), vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.025 * alpha;
+  #endif
+#endif
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), clamp(alpha, 0.0, 1.0));
+}`;
+
+    // Facho volumétrico: bordas suaves, perde força com a distância e tem poeira no ar
+    const CONE_VERT = `
+varying vec3 vN, vView; varying float vAlong;
+void main() {
+  vAlong = -position.y;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vN = normalize(normalMatrix * normal);
+  vView = -mv.xyz;
+  gl_Position = projectionMatrix * mv;
+}`;
+    const CONE_FRAG = `
+varying vec3 vN, vView; varying float vAlong;
+uniform vec3 uColor; uniform float uPower, uTime, uDust;
+void main() {
+  float facing = pow(abs(dot(normalize(vN), normalize(vView))), 1.6);
+  float fade = pow(1.0 - clamp(vAlong, 0.0, 1.0), 1.3);
+  float dust = 1.0 + uDust * 0.35 * sin(vAlong * 38.0 - uTime * 3.0) * sin(vView.x * 6.0 + uTime);
+  float a = uPower * facing * fade * dust;
+  gl_FragColor = vec4(uColor * a, a);
+}`;
+
+    function canvasTex(T, w, h, draw) {
+      const cv = document.createElement("canvas");
+      cv.width = w; cv.height = h;
+      draw(cv.getContext("2d"), w, h);
+      const tex = new T.CanvasTexture(cv);
+      tex.wrapS = tex.wrapT = T.RepeatWrapping;
+      tex.anisotropy = 4;
+      return tex;
+    }
+
+    // Fachada (cor) e janelas acesas (emissão) de um estilo de prédio
+    function facadeTextures(T, style) {
+      const cols = [6, 3, 8][style], rows = 12;
+      const paint = (lit) => canvasTex(T, 128, 256, (g, w, h) => {
+        g.fillStyle = lit ? "#000" : ["#2a2640", "#1d2233", "#2f2a35"][style];
+        g.fillRect(0, 0, w, h);
+        const cw = w / cols, rh = h / rows;
+        for (let r = 0; r < rows; r++) {
+          const floorDark = seeded(r * 13 + style * 5) < 0.14;
+          for (let c = 0; c < cols; c++) {
+            const s = seeded(r * cols + c + style * 101);
+            const x = c * cw + (style === 1 ? 1 : 3), y = r * rh + (style === 2 ? 7 : 4);
+            const ww = cw - (style === 1 ? 2 : 6), hh = rh - (style === 2 ? 11 : 7);
+            if (lit) {
+              if (floorDark || s < 0.45) continue;
+              const v = Math.round(90 + seeded(s * 999) * 165);
+              g.fillStyle = `rgb(${v},${v},${v})`;
+              g.fillRect(x, y, ww, hh);
+              g.fillStyle = "rgba(0,0,0,0.45)"; // persiana e caixilho
+              g.fillRect(x, y, ww, hh * seeded(s * 77) * 0.55);
+              g.fillRect(x + ww / 2 - 0.5, y, 1, hh);
+            } else {
+              const glass = g.createLinearGradient(x, y, x + ww, y + hh);
+              glass.addColorStop(0, "#3a4466");
+              glass.addColorStop(1, "#0d1020");
+              g.fillStyle = glass;
+              g.fillRect(x, y, ww, hh);
+            }
+          }
+          if (!lit) { g.fillStyle = "#4a4560"; g.fillRect(0, r * rh, w, 2); }
+        }
+      });
+      return { map: paint(false), glow: paint(true) };
+    }
+
+    function disposeStage3D() {
+      if (!w3?.stage) return;
+      w3.scene.remove(w3.stage);
+      w3.own.forEach((o) => o.dispose());
+      w3.own = [];
+      w3.stage = null;
+    }
+
     function init3D() {
       const T = window.THREE;
-      const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "high-performance" });
+      const renderer = new T.WebGLRenderer({ alpha: true, antialias: false, premultipliedAlpha: true, powerPreference: "high-performance" });
       renderer.setClearColor(0x000000, 0);
+      renderer.shadowMap.type = T.PCFSoftShadowMap;
       const scene = new T.Scene();
       const camera = new T.PerspectiveCamera();
       const sun = new T.DirectionalLight(0xffffff, 0.75);
-      sun.position.set(-3, 6, 4);
-      scene.add(sun, new T.AmbientLight(0xffffff, 0.45));
-      // 3 tons chapados = cel shade
+      sun.position.set(-7, 14, 3);
+      sun.target.position.set(0, 0, -12);
+      Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 22, bottom: -22, near: 1, far: 60 });
+      sun.shadow.bias = -0.0008;
+      sun.shadow.normalBias = 0.02;
+      const amb = new T.AmbientLight(0xbfb4ff, 0.45);
+      scene.add(sun, sun.target, amb);
+
+      // 3 tons chapados = cel shade (notas e botões)
       const ramp = new T.DataTexture(new Uint8Array([90, 170, 255]), 3, 1, T.LuminanceFormat);
       ramp.minFilter = ramp.magFilter = T.NearestFilter;
       ramp.needsUpdate = true;
@@ -5164,142 +5499,373 @@ void main() {
         (parent || scene).add(o);
         return o;
       };
+      const solid = (o) => { o.castShadow = o.receiveShadow = true; return o; };
+
+      // Rastro do motion blur: degradê que some para trás da nota
+      const trailGeo = new T.PlaneGeometry(1, 1);
+      trailGeo.rotateX(-Math.PI / 2);
+      trailGeo.translate(0, 0, -0.5);
+      const trailTex = canvasTex(T, 32, 128, (g, w, h) => {
+        for (let y = 0; y < h; y++) {
+          const v = y / h;
+          const side = g.createLinearGradient(0, 0, w, 0);
+          side.addColorStop(0, "rgba(255,255,255,0)");
+          side.addColorStop(0.5, `rgba(255,255,255,${v * v})`);
+          side.addColorStop(1, "rgba(255,255,255,0)");
+          g.fillStyle = side;
+          g.fillRect(0, y, w, 1);
+        }
+      });
+      const trailCache = {};
+      const trailMat = (c) => trailCache[c] || (trailCache[c] = new T.MeshBasicMaterial({ color: c, map: trailTex, transparent: true, blending: T.AdditiveBlending, depthWrite: false }));
+      const ghostCache = {};
+      const ghostMat = (c, i) => ghostCache[c + i] || (ghostCache[c + i] = new T.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.3 / (i + 1), depthWrite: false }));
 
       const notes = Array.from({ length: 80 }, () => {
         const group = new T.Group();
         const outline = mesh(disc, ink, group, 0.39, 0.3, 0.39, 0.14);
-        const body = mesh(disc, toon("#ffffff"), group, 0.34, 0.24, 0.34, 0.14);
-        const cap = mesh(disc, toon("#ffffff"), group, 0.23, 0.08, 0.23, 0.29);
+        const body = solid(mesh(disc, toon("#ffffff"), group, 0.34, 0.24, 0.34, 0.14));
+        const cap = solid(mesh(disc, toon("#ffffff"), group, 0.23, 0.08, 0.23, 0.29));
         const glint = mesh(disc, flat("#ffffff"), group, 0.1, 0.02, 0.1, 0.34);
         const star = mesh(starGeo, flat("#ffffff"), group, 0.25, 0.25, 0.25, 0.38);
+        const trail = mesh(trailGeo, trailMat("#ffffff"), group, 0.62, 1, 1, 0.16);
+        const ghosts = [0, 1, 2].map(() => mesh(disc, ghostMat("#ffffff", 0), group, 0.32, 0.2, 0.32, 0.14));
         group.visible = false;
         scene.add(group);
-        return { group, outline, body, cap, glint, star };
+        return { group, outline, body, cap, glint, star, trail, ghosts };
       });
       const tails = Array.from({ length: 40 }, () => ({
-        edge: mesh(cube, flat("#0b0614")), core: mesh(cube, flat("#ffffff")), shine: mesh(cube, flat("#ffffff"))
+        edge: mesh(cube, flat("#0b0614")), core: solid(mesh(cube, flat("#ffffff"))), shine: mesh(cube, flat("#ffffff"))
       }));
       const receptors = LANE_COLORS.map((c, lane) => {
         const group = new T.Group();
         mesh(disc, ink, group, 0.47, 0.2, 0.47, 0.05);
-        const base = mesh(disc, toon("#1d1535"), group, 0.39, 0.14, 0.39, 0.07);
-        const ring = mesh(ringGeo, toon(c.hex), group, 0.39, 0.6, 0.39, 0.16);
+        const base = solid(mesh(disc, toon("#1d1535"), group, 0.39, 0.14, 0.39, 0.07));
+        const ring = solid(mesh(ringGeo, toon(c.hex), group, 0.39, 0.6, 0.39, 0.16));
         group.position.x = lane - 2;
         scene.add(group);
         return { group, base, ring };
       });
-      const beats = Array.from({ length: 16 }, () => mesh(cube, flat("#5b4a86"), null, 5, 0.01, 0.04));
+      const beats = Array.from({ length: 24 }, () => mesh(cube, flat("#6b58a0"), null, 5, 0.01, 0.04));
 
-      w3 = { T, renderer, scene, camera, mesh, toon, flat, cube, disc, notes, tails, receptors, beats, stage: null, key: "" };
+      // Partículas 3D (um único desenho para todas)
+      const SPARKS = 420;
+      const sparks = new T.InstancedMesh(cube, new T.MeshBasicMaterial({ color: 0xffffff }), SPARKS);
+      sparks.frustumCulled = false;
+      const hidden = new T.Matrix4().makeScale(0, 0, 0);
+      for (let i = 0; i < SPARKS; i++) { sparks.setMatrixAt(i, hidden); sparks.setColorAt(i, new T.Color("#ffffff")); }
+      scene.add(sparks);
+      const sparkData = Array.from({ length: SPARKS }, () => ({ life: 0, max: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s: 0.05 }));
+
+      // Passes de pós-processamento
+      const quad = new T.Mesh(new T.PlaneGeometry(2, 2));
+      const quadScene = new T.Scene();
+      quadScene.add(quad);
+      const quadCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+      w3 = {
+        T, renderer, scene, camera, sun, amb, mesh, toon, flat, cube, disc, notes, tails, receptors, beats, trailMat, ghostMat,
+        sparks, sparkData, sparkCursor: 0, hidden, quad, quadScene, quadCam, dummy: new T.Object3D(), color: new T.Color(),
+        stage: null, own: [], key: "", targets: null, last: 0
+      };
     }
 
-    // Cenário que depende do tamanho da tela: pista, prédios, refletores
-    function buildStage3D(m) {
-      const { T, mesh, toon, flat, cube } = w3;
-      if (w3.stage) {
-        w3.scene.remove(w3.stage);
-        w3.stage.traverse((o) => { if (o.userData.own) { o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose(); } });
-      }
+    function buildPost3D(pw, ph) {
+      const { T, renderer } = w3;
+      if (w3.targets) Object.values(w3.targets).forEach((t) => { t.depthTexture?.dispose(); t.dispose(); });
+      w3.mats && Object.values(w3.mats).forEach((m) => m.dispose());
+      const gl2 = renderer.capabilities.isWebGL2;
+      const type = gl2 || renderer.extensions.has("OES_texture_half_float") ? T.HalfFloatType : T.UnsignedByteType;
+      const opts = { type, depthBuffer: false };
+      const sceneRT = new T.WebGLRenderTarget(pw, ph, { type, depthBuffer: true });
+      sceneRT.depthTexture = new T.DepthTexture(pw, ph, T.UnsignedIntType);
+      const bloom = fx3("scatter");
+      const div = bloom >= 3 ? 3 : 4;
+      const bw = Math.max(2, Math.round(pw / div)), bh = Math.max(2, Math.round(ph / div));
+      w3.targets = { sceneRT, a: new T.WebGLRenderTarget(bw, bh, opts), b: new T.WebGLRenderTarget(bw, bh, opts) };
+      const mat = (frag, uniforms, defines = {}) =>
+        new T.ShaderMaterial({ vertexShader: POST_VERT, fragmentShader: frag, uniforms, defines, depthTest: false, depthWrite: false, blending: T.NoBlending });
+      const u = (value) => ({ value });
+      w3.mats = {
+        bright: mat(BRIGHT_FRAG, { tMap: u(sceneRT.texture) }),
+        blur: mat(BLUR_FRAG, { tMap: u(null), uDir: u(new T.Vector2()) }),
+        final: mat(FINAL_FRAG, {
+          tScene: u(sceneRT.texture), tDepth: u(sceneRT.depthTexture), tBloom: u(w3.targets.a.texture),
+          uTexel: u(new T.Vector2(1 / pw, 1 / ph)), uProj: u(new T.Matrix4()), uInvProj: u(new T.Matrix4()),
+          uCamH: u(1), uTime: u(0), uKick: u(0)
+        }, {
+          AO_PAIRS: [0, 4, 6, 10][fx3("ao")], AO_STRENGTH: ["0.0", "0.8", "1.3", "1.8"][fx3("ao")],
+          RT_STEPS: [0, 12, 22, 36][fx3("rt")], BLOOM: bloom ? 1 : 0, BLOOM_STRENGTH: ["0.0", "0.45", "0.8", "1.2"][bloom],
+          GRADE: fx3("color")
+        })
+      };
+    }
+
+    function pass3D(material, target) {
+      w3.quad.material = material;
+      w3.renderer.setRenderTarget(target);
+      w3.renderer.render(w3.quadScene, w3.quadCam);
+    }
+
+    // Cenário que depende do tamanho da tela e dos níveis escolhidos
+    function buildStage3D(m, palette) {
+      const { T, mesh, flat, cube, renderer } = w3;
+      disposeStage3D();
       const stage = new T.Group();
       w3.scene.add(stage);
+      const own = (o) => { w3.own.push(o); return o; };
       const f = m.h;                       // distância focal em px
       const yv = m.topY - m.topW / m.slope; // linha do horizonte
       const camH = 5 / m.slope;
-      const zAt = (sy) => (f * camH) / (sy - yv); // profundidade do chão numa altura da tela
+      const zAt = (sy) => (f * camH) / (sy - yv);
       const world = (sx, sy, z) => new T.Vector3(((sx - m.cx) * z) / f, camH - ((sy - yv) * z) / f, -z);
       const zFar = zAt(m.topY), zNear = Math.max(0.3, zAt(m.h + 80));
       const len = zFar - zNear, mid = -(zFar + zNear) / 2;
 
-      const near = 0.1;
+      const near = 0.2, far = zFar * 2 + 80;
       w3.camera.position.set(0, camH, 0);
       w3.camera.projectionMatrix.makePerspective(
-        (-m.cx * near) / f, ((m.w - m.cx) * near) / f, (yv * near) / f, (-(m.h - yv) * near) / f, near, zFar * 4 + 100);
+        (-m.cx * near) / f, ((m.w - m.cx) * near) / f, (yv * near) / f, (-(m.h - yv) * near) / f, near, far);
+      w3.camera.projectionMatrixInverse.copy(w3.camera.projectionMatrix).invert();
 
-      const bar = (x, w, y, color) => { const o = mesh(cube, flat(color), stage, w, 0.02, len, y); o.position.x = x; o.position.z = mid; return o; };
-      bar(0, 5.5, -0.04, "#0c0818");
-      for (let l = 0; l < 5; l += 2) bar(l - 2, 0.98, -0.025, "#171030");
-      for (let l = 1; l < 5; l++) bar(l - 2.5, 0.035, -0.005, "#4c3b7a");
+      const shadow = fx3("shadows");
+      renderer.shadowMap.enabled = shadow > 0;
+      w3.sun.castShadow = shadow > 0;
+      const size = [512, 512, 1024, 2048][shadow];
+      if (w3.sun.shadow.mapSize.x !== size) {
+        w3.sun.shadow.map?.dispose();
+        w3.sun.shadow.map = null;
+        w3.sun.shadow.mapSize.set(size, size);
+      }
+      w3.sun.shadow.radius = shadow;
+
+      // Céu HDR
+      const sky = fx3("sky");
+      const skyUniforms = {
+        uTime: { value: 0 }, uKick: { value: 0 }, uSnare: { value: 0 }, uHorizon: { value: 1 - m.topY / m.h },
+        uDetail: { value: sky }, uAspect: { value: m.w / m.h },
+        uBass: { value: new T.Color(palette.bass) }, uSnareCol: { value: new T.Color(palette.snare) }, uVocal: { value: new T.Color(palette.vocal) }
+      };
+      if (sky) {
+        const quad = new T.Mesh(own(new T.PlaneGeometry(2, 2)),
+          own(new T.ShaderMaterial({ vertexShader: POST_VERT, fragmentShader: SKY_FRAG, uniforms: skyUniforms, depthTest: false, depthWrite: false })));
+        quad.frustumCulled = false;
+        quad.renderOrder = -10;
+        stage.add(quad);
+      }
+
+      // Ambiente HDR para os reflexos de vidro e metal
+      let env = null;
+      if (sky) {
+        const envScene = new T.Scene();
+        const panel = (color, power, x, y, z, w, h) => {
+          const p = new T.Mesh(cube, new T.MeshBasicMaterial({ color: new T.Color(color).multiplyScalar(power) }));
+          p.scale.set(w, h, 0.5);
+          p.position.set(x, y, z);
+          p.lookAt(0, 0, 0);
+          envScene.add(p);
+        };
+        envScene.background = new T.Color("#100a22");
+        panel(palette.bass, 3, 0, 1, -9, 14, 3);
+        panel(palette.vocal, 2.5, -9, 3, 0, 6, 6);
+        panel(palette.snare, 2.5, 9, 3, 0, 6, 6);
+        panel("#8090ff", 1.2, 0, 10, 0, 8, 8);
+        const pmrem = new T.PMREMGenerator(renderer);
+        const rt = pmrem.fromScene(envScene, 0.04);
+        pmrem.dispose();
+        envScene.children.forEach((c) => c.material.dispose());
+        env = own(rt).texture;
+      }
+
+      const scatter = fx3("scatter");
+      w3.scene.fog = scatter ? new T.Fog(new T.Color(palette.bass).multiplyScalar(0.22), zFar * 0.55, zFar * (4.2 - scatter * 0.6)) : null;
+
+      const std = (opts) => own(new T.MeshStandardMaterial({ envMap: env, envMapIntensity: 0.3 + sky * 0.2, ...opts }));
+      const plane = (material, x, w, y, length = len, z = mid) => {
+        const o = new T.Mesh(cube, material);
+        o.scale.set(w, 0.02, length);
+        o.position.set(x, y, z);
+        o.receiveShadow = true;
+        stage.add(o);
+        return o;
+      };
+
+      // Pista (transparência ajustável) e calçadas molhadas
+      const opacity = 1 - settings.trackAlpha / 100;
+      const trackMat = (color) => std({ color, roughness: 0.3, metalness: 0.45, transparent: opacity < 1, opacity, depthWrite: true });
+      plane(trackMat("#171028"), 0, 5.5, -0.04);
+      const stripe = trackMat("#2a1d4d");
+      for (let l = 0; l < 5; l += 2) plane(stripe, l - 2, 0.98, -0.022);
+      for (let l = 1; l < 5; l++) plane(flat("#7a63c4"), l - 2.5, 0.035, -0.005);
+      const asphalt = canvasTex(T, 128, 128, (g, w, h) => {
+        g.fillStyle = "#14101f";
+        g.fillRect(0, 0, w, h);
+        for (let i = 0; i < 1400; i++) {
+          const v = 12 + seeded(i) * 40;
+          g.fillStyle = `rgb(${v},${v - 4},${v + 14})`;
+          g.fillRect(seeded(i + 2) * w, seeded(i + 4) * h, 1.5, 1.5);
+        }
+        g.strokeStyle = "#322a48";
+        g.strokeRect(0, 0, w, h);
+      });
+      asphalt.repeat.set(16, Math.max(4, len / 2));
+      own(asphalt);
+      const ground = std({ map: asphalt, roughness: 0.35, metalness: 0.5 });
+      for (const side of [-1, 1]) plane(ground, side * 33, 60, -0.06, len * 1.6, mid - len * 0.3);
       const rails = [-1, 1].map((side) => {
-        bar(side * 2.82, 0.22, 0.02, "#05030a");
-        const rail = mesh(cube, new T.MeshBasicMaterial({ color: "#22d3ee" }), stage, 0.1, 0.12, len, 0.08);
+        plane(flat("#05030a"), side * 2.82, 0.22, 0.02);
+        const rail = new T.Mesh(cube, own(new T.MeshBasicMaterial({ color: "#22d3ee" })));
+        rail.scale.set(0.1, 0.12, len);
         rail.position.set(side * 2.82, 0.08, mid);
-        rail.userData.own = true;
-        rail.geometry = cube.clone();
+        stage.add(rail);
         return rail;
       });
-      const hit = mesh(cube, flat("#f0abfc"), stage, 5.5, 0.01, 0.05, 0);
-      hit.position.z = -zAt(m.hitY);
-      // grade neon dos dois lados da pista
-      for (const side of [-1, 1]) {
-        for (let i = 1; i <= 6; i++) bar(side * (2.9 + i * 1.1), 0.03, -0.05, i % 2 ? "#0e7490" : "#9d174d");
-      }
+      const hit = plane(flat("#f0abfc"), 0, 5.5, 0.002, 0.05, -zAt(m.hitY));
+      hit.receiveShadow = false;
 
-      // Janelas acesas (textura única para todos os prédios)
-      const cv = document.createElement("canvas");
-      cv.width = 32; cv.height = 64;
-      const g = cv.getContext("2d");
-      g.fillStyle = "#1b1035";
-      g.fillRect(0, 0, 32, 64);
-      for (let y = 4; y < 60; y += 8) {
-        for (let x = 3; x < 28; x += 8) {
-          const r = seeded(x * 7 + y);
-          if (r > 0.45) { g.fillStyle = r > 0.8 ? "#fcee0a" : r > 0.62 ? "#00f0ff" : "#ff2bd6"; g.fillRect(x, y, 4, 4); }
-        }
-      }
-      const windows = new T.CanvasTexture(cv);
-      const facade = new T.MeshBasicMaterial({ map: windows });
-      const edges = new T.EdgesGeometry(cube);
-      const edgeMats = ["#ff2bd6", "#00f0ff", "#8b5cf6"].map((color) => new T.LineBasicMaterial({ color }));
-      const building = (i) => {
-        const b = new T.Mesh(cube, facade);
-        b.add(new T.LineSegments(edges, edgeMats[i % 3]));
-        stage.add(b);
-        return b;
+      // ---------- Prédios ----------
+      // 3 estilos, cada um ligado a uma faixa do DSP: grave, caixa e voz
+      const bands = [palette.bass, palette.snare, palette.vocal];
+      const facades = [0, 1, 2].map((style) => {
+        const tex = facadeTextures(T, style);
+        own(tex.map); own(tex.glow);
+        return std({ map: tex.map, emissiveMap: tex.glow, emissive: new T.Color(bands[style]), roughness: 0.4, metalness: 0.55 });
+      });
+      const roof = std({ color: "#1b1728", roughness: 0.7, metalness: 0.3 });
+      const metal = std({ color: "#4b4663", roughness: 0.35, metalness: 0.85 });
+      const neon = bands.map((c) => own(new T.MeshBasicMaterial({ color: c })));
+      const beacon = own(new T.MeshBasicMaterial({ color: "#ff3355" }));
+      const box = (parent, material, w, h, d, x, y, z, shadows = true) => {
+        const o = new T.Mesh(cube, material);
+        o.scale.set(w, h, d);
+        o.position.set(x, y, z);
+        o.castShadow = o.receiveShadow = shadows;
+        parent.add(o);
+        return o;
       };
-      // Linha de prédios no horizonte
-      const zSky = zFar * 1.04, count = Math.max(10, Math.round(m.w / 60));
-      for (let i = 0; i < count; i++) {
-        const bw = (m.w / count) * (0.7 + seeded(i + 3) * 0.3);
-        const top = m.topY - m.topY * (0.25 + seeded(i + 9) * 0.65);
-        const p = world((i + 0.5) * (m.w / count), m.topY, zSky);
-        const height = ((m.topY - top) * zSky) / f;
-        const b = building(i);
-        b.scale.set((bw * zSky) / f, height, 0.4);
-        b.position.set(p.x, p.y + height / 2, p.z);
-      }
-      // Prédios laterais que passam pelo jogador
+      // Janelas sempre do mesmo tamanho, qualquer que seja o prédio
+      const block = (parent, style, w, h, d, y) => {
+        const geo = own(cube.clone());
+        const uv = geo.attributes.uv;
+        for (let v = 0; v < uv.count; v++) {
+          const face = Math.floor(v / 4); // 0,1 laterais X; 4,5 frente e fundo
+          const across = face < 2 ? d : w;
+          uv.setXY(v, uv.getX(v) * (across / 1.7), uv.getY(v) * (h / 4.2));
+        }
+        const side = facades[style];
+        const o = new T.Mesh(geo, [side, side, roof, roof, side, side]);
+        o.scale.set(w, h, d);
+        o.position.y = y + h / 2;
+        o.castShadow = o.receiveShadow = true;
+        parent.add(o);
+        return o;
+      };
+      const building = (i, w, h, d, side, detail) => {
+        const group = new T.Group();
+        const style = i % 3;
+        const base = detail && seeded(i + 61) > 0.4 ? h * (0.55 + seeded(i + 62) * 0.2) : h;
+        block(group, style, w, base, d, 0);
+        box(group, metal, w * 1.06, 0.08, d * 1.06, 0, base, 0);
+        if (base < h) { // recuo no topo
+          block(group, style, w * 0.68, h - base, d * 0.68, base);
+          box(group, metal, w * 0.72, 0.08, d * 0.72, 0, h, 0);
+        }
+        if (detail) {
+          box(group, metal, 0.04, 0.4 + seeded(i + 8) * 1.2, 0.04, w * 0.15, h + 0.4, 0, false);
+          box(group, beacon, 0.09, 0.09, 0.09, w * 0.15, h + 0.95, 0, false);
+          box(group, roof, w * 0.25, 0.22, d * 0.3, -w * 0.15, h + 0.12, d * 0.1);
+          if (seeded(i + 70) > 0.35) box(group, neon[(i + 1) % 3], 0.05, base * 0.8, 0.05, -side * w * 0.51, base * 0.45, d * 0.5, false);
+          if (seeded(i + 71) > 0.6) box(group, neon[(i + 2) % 3], 0.05, 0.3, d * 0.6, -side * w * 0.52, base * (0.3 + seeded(i + 72) * 0.4), 0, false);
+        }
+        stage.add(group);
+        return group;
+      };
+      // Prédios que passam pelos lados (duas fileiras)
       const towers = [];
-      for (let i = 0; i < 24; i++) {
-        const b = building(i);
-        const side = i % 2 ? 1 : -1;
-        const height = 0.8 + seeded(i + 21) * Math.min(5, camH * 0.6);
-        b.scale.set(0.8 + seeded(i + 5), height, 0.8 + seeded(i + 6) * 1.2);
-        b.position.set(side * (4.2 + seeded(i + 33) * 3.5), height / 2, 0);
-        towers.push({ b, offset: (Math.floor(i / 2) + seeded(i) * 0.5) / 12 });
+      const total = IS_MOBILE ? 28 : 40;
+      const reach = Math.max(camH, 5);
+      for (let i = 0; i < total; i++) {
+        const side = i % 2 ? 1 : -1, row = Math.floor(i / 2) % 2;
+        const w = 1.3 + seeded(i + 5) * 1.1;
+        const h = reach * (0.3 + seeded(i + 21) * (row ? 0.95 : 0.55));
+        const group = building(i, w, h, 1.3 + seeded(i + 6) * 1.4, side, true);
+        group.position.x = side * (4.4 + row * 3.6 + seeded(i + 33) * 1.6);
+        towers.push({ group, offset: Math.floor(i / 2) / (total / 2) + seeded(i) * 0.03 });
+      }
+      // Linha de prédios no horizonte
+      const zSky = zFar * 1.12, count = Math.max(12, Math.round(m.w / 46));
+      for (let i = 0; i < count; i++) {
+        const sx = (i + 0.5) * (m.w / count);
+        const tall = Math.min(0.85, 0.2 + seeded(i + 9) * 0.45 + Math.abs(sx - m.cx) / m.w * 0.5);
+        const w = ((m.w / count) * (0.65 + seeded(i + 3) * 0.35) * zSky) / f;
+        const h = (m.topY * tall * zSky) / f + Math.max(0, camH - ((m.topY - yv) * zSky) / f);
+        const group = building(i + 100, w, h, w, sx < m.cx ? -1 : 1, false);
+        group.position.set(((sx - m.cx) * zSky) / f, 0, -zSky);
       }
 
-      // Refletores (strobos) com fachos em cone
-      const coneGeo = new T.ConeGeometry(1, 1, 20, 1, true);
+      // Refletores (strobos) com luz volumétrica
+      const vol = fx3("volumetric");
+      const coneGeo = own(new T.ConeGeometry(1, 1, [8, 16, 24, 40][vol], 1, true));
       coneGeo.translate(0, -0.5, 0);
-      const zMid = zAt(m.topY + (m.hitY - m.topY) * 0.35);
-      const beams = Array.from({ length: 6 }, (_, i) => {
+      const zMid = zAt(m.topY + (m.hitY - m.topY) * 0.45);
+      const beams = Array.from({ length: [4, 4, 6, 8][vol] }, (_, i) => {
         const side = i % 2 ? 1 : -1, row = Math.floor(i / 2);
-        const mat = new T.MeshBasicMaterial({ transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
-        const cone = new T.Mesh(coneGeo, mat);
-        cone.userData.own = true;
-        cone.geometry = coneGeo.clone();
-        const from = world(m.cx + side * m.w * 0.48, m.h * (0.04 + row * 0.07), zMid);
-        cone.position.copy(from);
-        const lamp = mesh(cube, new T.MeshBasicMaterial({ color: "#ffffff" }), stage, 0.16, 0.16, 0.16);
-        lamp.geometry = cube.clone();
-        lamp.userData.own = true;
+        const from = world(m.cx + side * m.w * 0.48, m.h * (0.05 + row * 0.055), zMid);
+        let cone = null;
+        if (vol) {
+          cone = new T.Mesh(coneGeo, own(new T.ShaderMaterial({
+            vertexShader: CONE_VERT, fragmentShader: CONE_FRAG, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide,
+            uniforms: { uColor: { value: new T.Color() }, uPower: { value: 0 }, uTime: { value: 0 }, uDust: { value: vol > 1 ? vol - 1 : 0 } }
+          })));
+          cone.position.copy(from);
+          stage.add(cone);
+        }
+        const lamp = new T.Mesh(cube, own(new T.MeshBasicMaterial({ color: "#ffffff" })));
         lamp.position.copy(from);
-        stage.add(cone);
+        stage.add(lamp);
         return { cone, lamp, from, side, row };
       });
 
       w3.stage = stage;
-      Object.assign(w3, { rails, towers, beams, zAt, world, zNear, zFar });
+      Object.assign(w3, { rails, towers, facades, neon, beacon, beams, skyUniforms, zAt, world, zNear, zFar, camH });
+    }
+
+    // Faíscas 3D nos botões
+    function burst3D(lane, color, big) {
+      if (!w3?.stage || !fx3("particles")) return;
+      const count = [0, 10, 24, 48][fx3("particles")] * (big ? 1.6 : 1);
+      const z = -w3.zAt(getTrackMetrics().hitY);
+      for (let i = 0; i < count; i++) {
+        const idx = w3.sparkCursor;
+        w3.sparkCursor = (idx + 1) % w3.sparkData.length;
+        const p = w3.sparkData[idx];
+        const a = Math.random() * Math.PI * 2, v = 0.6 + Math.random() * (big ? 3.2 : 2.2);
+        Object.assign(p, {
+          x: lane - 2, y: 0.25, z, vx: Math.cos(a) * v, vz: Math.sin(a) * v,
+          vy: 2.5 + Math.random() * (big ? 6 : 4.5), s: 0.04 + Math.random() * 0.07
+        });
+        p.life = p.max = 0.4 + Math.random() * 0.45;
+        w3.sparks.setColorAt(idx, w3.color.set(i % 4 ? color : "#ffffff"));
+      }
+      w3.sparks.instanceColor.needsUpdate = true;
+    }
+
+    function updateSparks(dt) {
+      const d = w3.dummy;
+      w3.sparkData.forEach((p, i) => {
+        if (p.life <= 0) return;
+        p.life -= dt;
+        if (p.life <= 0) return w3.sparks.setMatrixAt(i, w3.hidden);
+        p.vy -= 13 * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        if (p.y < 0.03) { p.y = 0.03; p.vy *= -0.4; }
+        d.position.set(p.x, p.y, p.z);
+        d.rotation.set(p.life * 9, p.life * 7, 0);
+        d.scale.setScalar(p.s * Math.min(1, (p.life / p.max) * 2));
+        d.updateMatrix();
+        w3.sparks.setMatrixAt(i, d.matrix);
+      });
+      w3.sparks.instanceMatrix.needsUpdate = true;
     }
 
     // Retorna o canvas com o quadro 3D, ou null (o jogo desenha em 2D)
@@ -5310,42 +5876,65 @@ void main() {
         const { T, renderer, toon, flat } = w3;
         if (renderer.getContext().isContextLost()) return null;
         const dpr = gameCanvas.width / m.w;
-        const key = `${m.w}x${m.h}x${dpr}`;
+        const key = `${m.w}x${m.h}x${dpr}|${fxSignature()}|${settings.trackAlpha}|${palette.bass}${palette.snare}${palette.vocal}`;
         if (w3.key !== key) {
           renderer.setPixelRatio(dpr);
           renderer.setSize(m.w, m.h, false);
-          buildStage3D(m);
+          buildPost3D(Math.round(m.w * dpr), Math.round(m.h * dpr));
+          buildStage3D(m, palette);
           w3.key = key;
         }
-        const approachMs = 1750 / settings.noteSpeed;
+        const now = performance.now();
+        const dt = gameState === "paused" ? 0 : clamp((now - w3.last) / 1000, 0, 0.05);
+        w3.last = now;
+        const approachMs = APPROACH_MS / settings.noteSpeed;
         const zOfDepth = (depth) => w3.zAt(projectLanePoint(0, depth).y);
         const t = songMs * 0.001;
+        const kick = dsp.kickPulse, snare = dsp.snarePulse, vocal = dsp.vocalSmooth, bass = dsp.bassSmooth;
+        const white = new T.Color("#ffffff");
 
-        const neon = specialActive ? "#facc15" : palette.bass;
-        w3.rails.forEach((r) => r.material.color.set(neon).lerp(new T.Color("#ffffff"), dsp.kickPulse * 0.5));
+        const neonColor = specialActive ? "#facc15" : palette.bass;
+        w3.rails.forEach((r) => r.material.color.set(neonColor).lerp(white, kick * 0.5));
 
-        const span = w3.zFar - w3.zNear;
-        w3.towers.forEach(({ b, offset }) => {
-          const p = (((offset + t * 0.12) % 1) + 1) % 1;
-          b.position.z = -(w3.zFar - p * span);
+        // Janelas e letreiros seguem a paleta da chart e o ritmo
+        const bands = [palette.bass, palette.snare, palette.vocal];
+        const energy = [clamp(bass * 0.6 + kick, 0, 1), snare, vocal];
+        w3.facades.forEach((mat, i) => {
+          mat.emissive.set(specialActive ? "#facc15" : bands[i]);
+          mat.emissiveIntensity = 0.45 + energy[i] * 1.7;
+          w3.neon[i].color.set(bands[i]).multiplyScalar(0.55 + energy[i] * 0.9);
+        });
+        w3.beacon.visible = (t * 1.3) % 1 < 0.5;
+
+        const span = w3.zFar * 1.05 - w3.zNear;
+        w3.towers.forEach(({ group, offset }) => {
+          const p = (((offset + t * 0.07) % 1) + 1) % 1;
+          group.position.z = -(w3.zFar * 1.05 - p * span);
         });
 
-        const colors = [palette.bass, palette.vocal, palette.snare];
-        for (const beam of w3.beams) {
-          const { cone, lamp, from, side, row } = beam;
-          const swing = Math.sin(t * (1.1 + row * 0.5) + row * 2 + side);
-          const sx = m.cx + side * m.w * (0.22 + 0.22 * swing);
-          const sy = m.topY + (m.h - m.topY) * (0.45 + 0.2 * Math.cos(t * 0.8 + row));
-          const target = w3.world(sx, sy, w3.zAt(sy));
-          const dir = target.sub(from);
-          const dist = dir.length();
-          cone.quaternion.setFromUnitVectors(new T.Vector3(0, -1, 0), dir.normalize());
-          cone.scale.set(dist * 0.12, dist, dist * 0.12);
-          const pulse = row === 2 ? dsp.snarePulse : row === 1 ? dsp.vocalSmooth : dsp.kickPulse;
-          cone.material.color.set(colors[row]);
-          cone.material.opacity = 0.06 + pulse * 0.34;
-          lamp.material.color.set(colors[row]).lerp(new T.Color("#ffffff"), pulse);
-          lamp.scale.setScalar(0.14 + pulse * 0.22);
+        const sky = w3.skyUniforms;
+        sky.uTime.value = t;
+        sky.uKick.value = kick;
+        sky.uSnare.value = snare;
+
+        const colors = [palette.bass, palette.vocal, palette.snare, palette.bass];
+        for (const { cone, lamp, from, side, row } of w3.beams) {
+          const pulse = [kick, vocal, snare, bass][row];
+          if (cone) {
+            const swing = Math.sin(t * (1.1 + row * 0.4) + row * 2 + side);
+            const sx = m.cx + side * m.w * (0.24 + 0.22 * swing);
+            const sy = m.topY + (m.h - m.topY) * (0.45 + 0.22 * Math.cos(t * 0.8 + row));
+            const dir = w3.world(sx, sy, w3.zAt(sy)).sub(from);
+            const dist = dir.length();
+            cone.quaternion.setFromUnitVectors(new T.Vector3(0, -1, 0), dir.normalize());
+            cone.scale.set(dist * 0.11, dist * 1.05, dist * 0.11);
+            const u = cone.material.uniforms;
+            u.uColor.value.set(colors[row]);
+            u.uPower.value = [0, 0.7, 0.9, 1.1][fx3("volumetric")] * (0.14 + pulse * 0.75);
+            u.uTime.value = t;
+          }
+          lamp.material.color.set(colors[row]).lerp(white, pulse);
+          lamp.scale.setScalar(0.14 + pulse * 0.24);
         }
 
         // Linhas de batida
@@ -5367,6 +5956,7 @@ void main() {
           r.ring.scale.set(s, 0.6, s);
         });
 
+        const blur = fx3("motionblur");
         let used = 0, usedTail = 0;
         w3.notes.forEach((n) => { n.group.visible = false; });
         w3.tails.forEach((n) => { n.edge.visible = n.core.visible = n.shine.visible = false; });
@@ -5403,16 +5993,52 @@ void main() {
           const depth = 1 - (n.time - songMs) / approachMs;
           if (depth < 0 || depth > 1.12 || used >= w3.notes.length) continue;
           const o = w3.notes[used++];
+          const z = zOfDepth(depth);
           o.group.visible = true;
-          o.group.position.set(n.lane - 2, 0, -zOfDepth(depth));
+          o.group.position.set(n.lane - 2, 0, -z);
           o.body.material = toon(col);
           o.cap.material = toon(light);
           o.glint.visible = !n.special;
           o.star.visible = n.special;
           o.star.rotation.y = t * 4;
+          // Motion blur: rastro proporcional à velocidade real da nota na pista
+          const length = blur ? zOfDepth(Math.max(0.02, depth - [0, 0.05, 0.09, 0.15][blur] * (0.6 + settings.noteSpeed * 0.3))) - z : 0;
+          o.trail.visible = blur > 0 && length > 0.05;
+          o.trail.scale.z = Math.max(0.05, length);
+          o.trail.material = w3.trailMat(col);
+          o.ghosts.forEach((ghost, g) => {
+            ghost.visible = g < blur && length > 0.05;
+            ghost.position.z = -length * (g + 1) * 0.13;
+            ghost.material = w3.ghostMat(col, g);
+          });
         }
 
+        updateSparks(dt);
+
+        // Desenho: cena -> brilho borrado -> composição
+        const { sceneRT, a, b } = w3.targets;
+        const { bright, blur: blurMat, final } = w3.mats;
+        renderer.setRenderTarget(sceneRT);
+        renderer.clear();
         renderer.render(w3.scene, w3.camera);
+        if (fx3("scatter")) {
+          pass3D(bright, a);
+          for (let i = 0; i < fx3("scatter"); i++) {
+            blurMat.uniforms.tMap.value = a.texture;
+            blurMat.uniforms.uDir.value.set((i + 1) / a.width, 0);
+            pass3D(blurMat, b);
+            blurMat.uniforms.tMap.value = b.texture;
+            blurMat.uniforms.uDir.value.set(0, (i + 1) / a.height);
+            pass3D(blurMat, a);
+          }
+        }
+        const u = final.uniforms;
+        u.uProj.value.copy(w3.camera.projectionMatrix);
+        u.uInvProj.value.copy(w3.camera.projectionMatrixInverse);
+        u.uCamH.value = w3.camH;
+        u.uTime.value = t;
+        u.uKick.value = kick;
+        pass3D(final, null);
         return renderer.domElement;
       } catch (err) {
         console.error(err);
