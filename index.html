@@ -973,7 +973,7 @@
       const labels = settings.keys.map(keyLabel);
       const sp = keyLabel(settings.specialKey);
       $("menu-keys-hint").textContent = `${labels.join(" ")} + ${sp}`;
-      $("touch-special-key").textContent = sp;
+      updateSpecialKeyLabel();
       document.querySelectorAll(".ed-key-lbl").forEach((el, idx) => {
         if (labels[idx]) el.textContent = labels[idx];
       });
@@ -2285,6 +2285,7 @@
         dsp.bassSmooth = dsp.kickPulse * 0.6;
       }
       applyStems(audioClock(), dt); // substitui kick/snare/vocal se a chart foi analisada
+      kickRumble(now);
       if (settings.showDebug) {
         $("dbg-kick").style.width = `${Math.round(dsp.kickPulse * 100)}%`;
         $("dbg-sub").style.width = `${Math.round(clamp(dsp.subEnergy * 250, 0, 100))}%`;
@@ -2607,6 +2608,7 @@
       }
 
       } // fim do visual 2D
+      drawLaneLabels(ctx, m);
       const INK = "#0b0614";
       const TAU = Math.PI * 2;
 
@@ -2666,6 +2668,38 @@
         }
       }
       ctx.globalAlpha = 1;
+      ctx.restore();
+    }
+
+    // Teclas/botões sobre os círculos: teclado no PC, controle se houver um conectado.
+    // No celular só com toque, nada é escrito: ficam só as cores.
+    function drawLaneLabels(ctx, m) {
+      const pad = activePad();
+      if (IS_MOBILE && !pad) return;
+      const binds = pad && padBinds(pad);
+      const rw = (m.bottomW / 5) * 0.35;
+      const size = clamp(rw * 0.42, 11, 20);
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineJoin = "round";
+      for (let lane = 0; lane < 5; lane++) {
+        const { x, y } = getReceptorScreenPos(lane);
+        const write = (text, ty, px, color) => {
+          ctx.font = `900 ${px}px system-ui, sans-serif`;
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = "#0b0614";
+          ctx.strokeText(text, x, ty, rw * 2);
+          ctx.fillStyle = color;
+          ctx.fillText(text, x, ty, rw * 2);
+        };
+        const padText = pad && bindLabel(binds[lane], pad);
+        if (IS_MOBILE) write(padText, y, size, "#ffffff");
+        else {
+          write(keyLabel(settings.keys[lane]), y, size, "#ffffff");
+          if (padText) write(padText, y + rw * 0.42 + size * 0.9, size * 0.85, LANE_COLORS[lane].light);
+        }
+      }
       ctx.restore();
     }
 
@@ -6348,12 +6382,35 @@ void main() {
       renderPadGrid();
     }, true);
 
-    function padRumble(pattern) {
-      if (settings.padRumble === false || activePadIndex === null) return;
+    function padShock(duration, strongMagnitude, weakMagnitude) {
+      if (settings.padRumble === false || activePadIndex === null) return false;
       const act = activePad()?.vibrationActuator;
-      if (!act?.playEffect) return;
-      const duration = Array.isArray(pattern) ? pattern.reduce((a, b) => a + b, 0) : pattern;
-      act.playEffect("dual-rumble", { duration: Math.max(60, duration), strongMagnitude: 0.8, weakMagnitude: 0.6 }).catch(() => {});
+      if (!act?.playEffect) return false;
+      act.playEffect("dual-rumble", { duration, strongMagnitude, weakMagnitude }).catch(() => {});
+      return true;
+    }
+    let rumbleBusyUntil = 0; // o choque de nota especial não é cortado pelo bumbo
+    function padRumble(pattern) {
+      const total = Array.isArray(pattern) ? pattern.reduce((a, b) => a + b, 0) : pattern;
+      const duration = Math.max(60, total);
+      if (padShock(duration, 0.8, 0.6)) rumbleBusyUntil = performance.now() + duration;
+    }
+
+    // Choque curtinho a cada bumbo (só na subida do pulso)
+    let lastKickLevel = 0, lastKickShock = 0;
+    function kickRumble(now) {
+      const level = dsp.kickPulse;
+      const hit = level > 0.5 && level - lastKickLevel > 0.3;
+      lastKickLevel = level;
+      if (!hit || now - lastKickShock < 120 || performance.now() < rumbleBusyUntil) return;
+      if (padShock(40, 0.4, 0.15)) lastKickShock = now;
+    }
+
+    function updateSpecialKeyLabel() {
+      const pad = activePad();
+      const key = keyLabel(settings.specialKey);
+      const text = pad ? `${key} / ${bindLabel(padBinds(pad)[PAD_SPECIAL], pad)}` : key;
+      if ($("touch-special-key").textContent !== text) $("touch-special-key").textContent = text;
     }
 
     // ---------- Navegação dos menus ----------
@@ -6496,6 +6553,7 @@ void main() {
       if (!pads.length) return;
       if (padCapture && performance.now() > padCapture.until) { padCapture = null; renderPadGrid(); }
       pads.forEach(readPad);
+      updateSpecialKeyLabel();
       // na partida e no editor lê a cada ~4 ms para não atrasar o acerto
       if (gameState === "playing" || gameState === "editor") padTimer = setTimeout(pollPads, 4);
       else padRaf = requestAnimationFrame(pollPads);
@@ -6517,6 +6575,7 @@ void main() {
       pauseGame();
       setPadFocus(null);
       if (isShown("settings-modal")) renderPadGrid();
+      updateSpecialKeyLabel();
       showToast("🎮 Controle desconectado.");
     });
     // mouse ou toque: some o destaque do controle
