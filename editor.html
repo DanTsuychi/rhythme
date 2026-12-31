@@ -860,9 +860,10 @@
       "Alerta vermelho": { bass: "#b91c1c", snare: "#ffffff", vocal: "#ef4444", lyric: "#ffffff" }
     };
     const safeColor = (c, fallback) => (/^#[0-9a-f]{6}$/i.test(c || "") ? c : fallback);
-    const readPalette = (p) => Object.fromEntries(
-      Object.entries(DEFAULT_PALETTE).map(([k, v]) => [k, safeColor(p?.[k], v)])
-    );
+    const readPalette = (p) => ({
+      ...Object.fromEntries(Object.entries(DEFAULT_PALETTE).map(([k, v]) => [k, safeColor(p?.[k], v)])),
+      ...(p?.ambilight === true ? { ambilight: true } : {}) // luzes seguem o vídeo da chart
+    });
     const rgba = (hex, a) => {
       const n = parseInt(hex.slice(1), 16);
       return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${clamp(a, 0, 1)})`;
@@ -1901,13 +1902,21 @@
 
     function edSetPalette(p) {
       const palette = readPalette(p);
+      edAmbilight = Boolean(palette.ambilight);
+      // no Ambilight essas três cores vêm do vídeo; a da letra continua manual
+      for (const key of ["bass", "snare", "vocal"]) {
+        $(`ed-color-${key}`).disabled = edAmbilight;
+        $(`ed-color-${key}`).style.opacity = edAmbilight ? 0.35 : 1;
+      }
       for (const key of Object.keys(DEFAULT_PALETTE)) $(`ed-color-${key}`).value = palette[key];
       const match = Object.keys(PALETTES).find((name) => Object.keys(palette).every((k) => PALETTES[name][k] === palette[k]));
-      $("ed-palette").value = match || "";
+      $("ed-palette").value = edAmbilight ? "ambilight" : match || "";
     }
-    const edGetPalette = () => readPalette(Object.fromEntries(
-      Object.keys(DEFAULT_PALETTE).map((k) => [k, $(`ed-color-${k}`).value])
-    ));
+    let edAmbilight = false;
+    const edGetPalette = () => readPalette({
+      ...Object.fromEntries(Object.keys(DEFAULT_PALETTE).map((k) => [k, $(`ed-color-${k}`).value])),
+      ambilight: edAmbilight
+    });
     function edSetLyrics(lines) {
       edLyrics = Array.isArray(lines)
         ? lines.filter((l) => Number.isFinite(l?.time) && typeof l.text === "string")
@@ -1917,8 +1926,14 @@
     }
 
     for (const name of Object.keys(PALETTES)) $("ed-palette").add(new Option(name, name));
+    $("ed-palette").add(new Option("📺 Ambilight (vídeo)", "ambilight"));
     $("ed-palette").add(new Option("Personalizada", ""));
-    $("ed-palette").addEventListener("change", (e) => { if (PALETTES[e.target.value]) edSetPalette(PALETTES[e.target.value]); });
+    $("ed-palette").addEventListener("change", (e) => {
+      if (e.target.value === "ambilight") {
+        edSetPalette({ ...edGetPalette(), ambilight: true });
+        showToast(edVideoBase64 ? "Ambilight: as luzes vão seguir o vídeo." : "Ambilight ativado. Adicione um .mp4 para ele funcionar.");
+      } else if (PALETTES[e.target.value]) edSetPalette(PALETTES[e.target.value]);
+    });
     for (const key of Object.keys(DEFAULT_PALETTE)) {
       $(`ed-color-${key}`).addEventListener("input", () => edSetPalette(edGetPalette()));
     }
