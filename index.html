@@ -175,6 +175,64 @@
       background: rgba(192, 38, 211, 0.5);
       border-radius: 999px;
     }
+
+    /* =========================================================================
+       GLITCH CYBERPUNK DA TELA FINAL (só transform/translate/clip-path/opacity)
+       ========================================================================= */
+    #glitch-canvas {
+      background: repeating-linear-gradient(to bottom, rgba(0,0,0,0) 0 2px, rgba(0,0,0,0.24) 2px 3px);
+    }
+    #game-view.fx-glitch #game-canvas { animation: canvasJolt .21s steps(1, end) infinite; }
+    #game-view.fx-glitch > div:not(#results-modal):not(#pause-modal):not(#countdown):not(#combo-popup-layer) {
+      animation: hudGlitch var(--gd, .31s) steps(1, end) infinite;
+    }
+    #game-view.fx-glitch > div:nth-of-type(2n) { --gd: .37s; }
+    #game-view.fx-glitch > div:nth-of-type(3n) { --gd: .43s; }
+    #game-view.fx-glitch > div:nth-of-type(5n) { --gd: .27s; }
+    @keyframes canvasJolt {
+      0%, 100% { translate: 0 0; scale: 1; }
+      15% { translate: -14px 3px; scale: 1.03; }
+      30% { translate: 10px -5px; scale: 1.02; }
+      45% { translate: 0 0; scale: 1; }
+      60% { translate: 18px 0; scale: 1.04 1.01; }
+      80% { translate: -6px 7px; scale: 1.015; }
+    }
+    @keyframes hudGlitch {
+      0%   { translate: 0 0; rotate: 0deg; scale: 1; opacity: 1; clip-path: none; text-shadow: none; }
+      9%   { translate: -9px 2px; text-shadow: -4px 0 #ff00aa, 4px 0 #00f0ff; }
+      18%  { translate: 7px -3px; rotate: -1deg; scale: 1.04 .96; clip-path: inset(0 0 58% 0); text-shadow: 4px 0 #fcee0a, -4px 0 #8b5cf6; }
+      27%  { translate: 0 0; rotate: 0deg; scale: 1; clip-path: none; text-shadow: none; }
+      36%  { translate: 14px 0; opacity: .8; clip-path: inset(46% 0 0 0); text-shadow: 5px 0 #39ff14, -5px 0 #ff00aa; }
+      45%  { translate: -5px 4px; opacity: 1; clip-path: inset(20% 0 40% 0); text-shadow: -5px 0 #00f0ff, 5px 0 #fcee0a; }
+      54%  { translate: 0 0; clip-path: none; text-shadow: none; }
+      63%  { translate: -16px -2px; rotate: 1.2deg; text-shadow: 6px 0 #ff00aa, -6px 0 #39ff14; }
+      72%  { translate: 6px 3px; rotate: 0deg; opacity: .7; clip-path: inset(0 0 30% 0); }
+      81%  { translate: 0 0; opacity: 1; clip-path: none; text-shadow: -3px 0 #8b5cf6, 3px 0 #00f0ff; }
+      90%  { translate: 10px 0; scale: .97 1.03; text-shadow: none; }
+    }
+    #results-modal.glitch-in { animation: resBackdrop .85s steps(1, end) both; }
+    #results-modal.glitch-in > .neon-card { animation: resGlitchIn .85s steps(1, end) both; }
+    @keyframes resBackdrop {
+      0%   { background-color: rgba(255, 0, 170, .55); }
+      9%   { background-color: rgba(0, 240, 255, .45); }
+      18%  { background-color: rgba(0, 0, 0, .95); }
+      27%  { background-color: rgba(252, 238, 10, .30); }
+      36%  { background-color: rgba(0, 0, 0, .9); }
+      54%  { background-color: rgba(139, 92, 246, .35); }
+      63%  { background-color: rgba(0, 0, 0, .85); }
+    }
+    @keyframes resGlitchIn {
+      0%   { opacity: 0; transform: translateX(-60px) skewX(20deg) scaleY(.3); clip-path: inset(45% 0 45% 0); }
+      8%   { opacity: 1; transform: translateX(40px) skewX(-14deg) scaleY(1.1); clip-path: inset(0 0 70% 0); text-shadow: -6px 0 #ff00aa, 6px 0 #00f0ff; }
+      16%  { transform: translateX(-26px) skewX(9deg); clip-path: inset(35% 0 20% 0); text-shadow: 6px 0 #fcee0a, -6px 0 #8b5cf6; }
+      24%  { transform: translateX(18px) skewX(0deg) scale(1.05, .95); clip-path: inset(0); text-shadow: -4px 0 #39ff14, 4px 0 #ff00aa; }
+      32%  { transform: translateX(-12px); clip-path: inset(60% 0 0 0); text-shadow: 5px 0 #00f0ff, -5px 0 #fcee0a; }
+      40%  { transform: translateX(8px) skewX(-5deg); clip-path: inset(0 0 45% 0); text-shadow: -3px 0 #ff00aa, 3px 0 #00f0ff; }
+      50%  { transform: translateX(-5px); clip-path: inset(0); text-shadow: 3px 0 #8b5cf6, -3px 0 #39ff14; }
+      60%  { transform: translateX(4px) skewX(2deg); clip-path: inset(12% 0 30% 0); text-shadow: -2px 0 #fcee0a, 2px 0 #00f0ff; }
+      70%  { transform: translateX(-2px); clip-path: inset(0); text-shadow: 2px 0 #ff00aa, -2px 0 #00f0ff; }
+      85%  { transform: none; clip-path: inset(0); text-shadow: 1px 0 #ff00aa, -1px 0 #00f0ff; }
+    }
   </style>
 </head>
 <body class="w-full h-full">
@@ -269,6 +327,8 @@
        ======================================================================= -->
   <section id="game-view" class="hidden-view fixed inset-0 w-full h-full bg-[#05030a] overflow-hidden">
     <canvas id="game-canvas" class="block w-full h-full"></canvas>
+    <!-- Camada do glitch da tela final (acima do HUD, abaixo dos modais) -->
+    <canvas id="glitch-canvas" class="hidden-view pointer-events-none fixed inset-0 w-full h-full z-[35]"></canvas>
 
     <!-- HUD OBRIGATÓRIO: CANTO SUPERIOR ESQUERDO (PONTUADOR + INDICADOR LOGO ABAIXO) -->
     <div class="pointer-events-none fixed top-3 left-3 sm:top-4 sm:left-4 z-20 flex flex-col items-start gap-1">
@@ -349,6 +409,7 @@
         <h2 class="text-2xl font-black text-white">Pausado</h2>
         <p id="pause-penalty" class="text-sm font-bold text-rose-300"></p>
         <button id="btn-pause-resume" class="btn-arcade py-3 rounded-2xl font-bold bg-emerald-500 text-slate-950">Continuar</button>
+        <button id="btn-pause-config" class="btn-arcade py-3 rounded-2xl font-bold bg-cyan-500/20 border border-cyan-400/40 text-cyan-200">⚙ Configurações</button>
         <button id="btn-pause-restart" class="btn-arcade py-3 rounded-2xl font-bold bg-fuchsia-600 text-white">Reiniciar</button>
         <button id="btn-pause-menu" class="btn-arcade py-3 rounded-2xl font-bold bg-white/10 text-slate-200 border border-white/15">Voltar</button>
       </div>
@@ -411,6 +472,14 @@
               <option value="low">Baixa (Máx FPS - DPR 1.0)</option>
               <option value="medium">Média (Equilibrada - DPR 1.5)</option>
               <option value="high">Alta (Nitidez - DPR até 2.0)</option>
+            </select>
+          </label>
+
+          <label class="flex flex-col gap-1 text-xs">
+            <span class="font-bold text-slate-300">Motor Gráfico (luzes)</span>
+            <select id="cfg-engine" class="bg-slate-900 border border-white/20 rounded-xl px-3 py-2 text-white">
+              <option value="webgl">WebGL (GPU - recomendado)</option>
+              <option value="canvas">Canvas 2D (compatibilidade)</option>
             </select>
           </label>
 
@@ -714,6 +783,7 @@
       keys: ["KeyA", "KeyS", "KeyJ", "KeyK", "KeyL"],
       specialKey: "Space",
       quality: "high", // low | medium | high
+      engine: "webgl", // webgl | canvas (motor das luzes do palco)
       noteSpeed: 1.6,
       offsetMs: 0,
       motionBlur: true,
@@ -1443,7 +1513,9 @@
     let hudTimeAt = 0;
 
     // Penalidade por pausa: [até qual pausa, pontos descontados] (ajuste aqui)
-    const PAUSE_TIERS = [[3, 5000], [5, 7000], [10, 10000], [Infinity, 20000]];
+    // As pausas 1 e 2 são grátis; a cobrança começa na pausa 3
+    const PAUSE_TIERS = [[2, 0], [3, 5000], [5, 7000], [10, 10000], [Infinity, 20000]];
+    const penaltyText = (cost) => (cost ? `-${cost.toLocaleString("pt-BR")} pontos` : "sem penalidade");
     let pauseCount = 0;
     let penalty = 0;
     let countdownToken = 0;
@@ -1485,6 +1557,8 @@
       $("game-view").classList.remove("hidden-view");
       $("pause-modal").classList.add("hidden-view");
       $("results-modal").classList.add("hidden-view");
+      $("results-modal").classList.remove("glitch-in");
+      cancelGlitch();
       $("hud-debug").classList.toggle("hidden-view", !settings.showDebug);
       $("hud-song-title").textContent = `${activeChart.title || "Sem título"}`;
 
@@ -1592,7 +1666,7 @@
       const cost = penaltyFor(pauseCount);
       penalty += cost;
       $("pause-penalty").textContent =
-        `Pausa ${pauseCount}: -${cost.toLocaleString("pt-BR")} pontos. Próxima: -${penaltyFor(pauseCount + 1).toLocaleString("pt-BR")}.`;
+        `Pausa ${pauseCount}: ${penaltyText(cost)}. Próxima: ${penaltyText(penaltyFor(pauseCount + 1))}.`;
       updateHUD();
       $("pause-modal").classList.remove("hidden-view");
     }
@@ -1607,6 +1681,7 @@
 
     function returnToMenu() {
       cancelCountdown();
+      cancelGlitch();
       gameAudio.pause();
       gameState = "menu";
       cancelAnimationFrame(rafId);
@@ -1619,7 +1694,7 @@
     }
 
     function finishGame() {
-      gameState = "results";
+      gameState = "finishing"; // a tela de resultados só aparece depois do glitch
       gameAudio.pause();
       const total = stats.perfect + stats.good + stats.ok + stats.miss;
       const weighted = stats.perfect * 1 + stats.good * 0.75 + stats.ok * 0.45;
@@ -1629,7 +1704,7 @@
       $("res-artist").textContent = activeChart.artist || "";
       $("res-score").textContent = finalScore().toLocaleString("pt-BR");
       $("res-penalty").textContent = pauseCount
-        ? `${pauseCount} pausa(s): -${penalty.toLocaleString("pt-BR")} pontos`
+        ? `${pauseCount} pausa(s): ${penaltyText(penalty)}`
         : "";
       $("res-perfect").textContent = stats.perfect;
       $("res-good").textContent = stats.good;
@@ -1641,7 +1716,15 @@
       const isFC = stats.miss === 0 && notesRuntime.length > 0 && total >= notesRuntime.length;
       $("res-fc-banner").classList.toggle("hidden-view", !isFC);
       saveOnlineScore(acc, isFC);
-      $("results-modal").classList.remove("hidden-view");
+      startFinaleGlitch(() => {
+        gameState = "results";
+        const modal = $("results-modal");
+        modal.classList.remove("hidden-view");
+        modal.classList.remove("glitch-in");
+        void modal.offsetWidth; // reinicia a animação
+        modal.classList.add("glitch-in");
+        setTimeout(() => modal.classList.remove("glitch-in"), 1000);
+      });
     }
 
     // No celular audio.currentTime avança "aos saltos"; interpolamos com o relógio da tela
@@ -1834,10 +1917,14 @@
       const isMobile = w < 640;
       const topY = h * 0.14;
       const hitY = h - (isMobile ? 110 : 100);
-      const bottomW = Math.min(w * (isMobile ? 0.96 : 0.64), 680);
-      const topW = bottomW * 0.28;
+      // bottomW = largura das 5 pistas na linha de acerto (onde ficam os botões)
+      const bottomW = Math.min(w * (isMobile ? 0.98 : 0.74), 820);
+      const topW = bottomW * 0.3;
       const cx = w * 0.5;
-      return { w, h, topY, hitY, bottomW, topW, cx };
+      // a largura cresce em linha reta (igual às notas) e continua até o fim da tela
+      const slope = (bottomW - topW) / (hitY - topY);
+      const pad = bottomW * 0.035; // folga entre a última pista e a borda neon
+      return { w, h, topY, hitY, bottomW, topW, cx, slope, pad };
     }
 
     function getReceptorScreenPos(lane) {
@@ -1978,16 +2065,23 @@
 
       // Cenário (clarão, luzes e sombras) em baixa resolução; a letra vai por cima
       const palette = activePalette;
-      ctx.drawImage(updateScene(m, songMs, palette), -24, -24, m.w + 48, m.h + 48);
+      const scene = (settings.engine !== "canvas" && renderSceneGL(m, songMs, palette)) || updateScene(m, songMs, palette);
+      ctx.drawImage(scene, -24, -24, m.w + 48, m.h + 48);
       drawLyrics(ctx, m, palette);
 
       // 4) CORPO DA PISTA EM PERSPECTIVA 3D
+      // A largura segue a mesma reta usada pelas notas (projectLanePoint) e continua até o
+      // fim da tela: os botões da linha de acerto ficam sempre dentro da pista.
+      const widthAt = (y) => m.topW + m.slope * (y - m.topY);
+      const padAt = (y) => m.pad * (0.25 + 0.75 * Math.max(0, (y - m.topY) / (m.hitY - m.topY)));
+      const edgeTop = m.topW * 0.5 + padAt(m.topY);
+      const edgeBot = widthAt(m.h) * 0.5 + padAt(m.h);
       ctx.fillStyle = specialActive ? "rgba(42, 28, 12, 0.95)" : "rgba(12, 8, 24, 0.94)";
       ctx.beginPath();
-      ctx.moveTo(m.cx - m.topW * 0.5, m.topY);
-      ctx.lineTo(m.cx + m.topW * 0.5, m.topY);
-      ctx.lineTo(m.cx + m.bottomW * 0.5, m.h);
-      ctx.lineTo(m.cx - m.bottomW * 0.5, m.h);
+      ctx.moveTo(m.cx - edgeTop, m.topY);
+      ctx.lineTo(m.cx + edgeTop, m.topY);
+      ctx.lineTo(m.cx + edgeBot, m.h);
+      ctx.lineTo(m.cx - edgeBot, m.h);
       ctx.closePath();
       ctx.fill();
 
@@ -1995,21 +2089,32 @@
       ctx.strokeStyle = specialActive ? "#facc15" : rgba(palette.bass, 0.65 + dsp.kickPulse * 0.35);
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(m.cx - m.topW * 0.5, m.topY);
-      ctx.lineTo(m.cx - m.bottomW * 0.5, m.h);
-      ctx.moveTo(m.cx + m.topW * 0.5, m.topY);
-      ctx.lineTo(m.cx + m.bottomW * 0.5, m.h);
+      ctx.moveTo(m.cx - edgeTop, m.topY);
+      ctx.lineTo(m.cx - edgeBot, m.h);
+      ctx.moveTo(m.cx + edgeTop, m.topY);
+      ctx.lineTo(m.cx + edgeBot, m.h);
       ctx.stroke();
 
       // Divisórias das 5 pistas
+      const botW = widthAt(m.h);
       ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       for (let l = 1; l < 5; l++) {
         const f = l / 5;
         ctx.moveTo(m.cx - m.topW * 0.5 + m.topW * f, m.topY);
-        ctx.lineTo(m.cx - m.bottomW * 0.5 + m.bottomW * f, m.h);
+        ctx.lineTo(m.cx - botW * 0.5 + botW * f, m.h);
       }
+      ctx.stroke();
+
+      // Linha de acerto
+      const hitL = projectLanePoint(0, 1);
+      const hitR = projectLanePoint(1, 1);
+      ctx.strokeStyle = specialActive ? "rgba(250, 204, 21, 0.45)" : rgba(palette.snare, 0.3);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(hitL.x, hitL.y);
+      ctx.lineTo(hitR.x, hitR.y);
       ctx.stroke();
 
       // Linhas de compasso/batida conforme BPM
@@ -3012,6 +3117,7 @@
         const lane = settings.keys.indexOf(e.code);
         if (lane >= 0) { e.preventDefault(); handleLanePress(lane, e.timeStamp); }
       } else if (gameState === "paused") {
+        if (!$("settings-modal").classList.contains("hidden-view")) return; // configurando: ESC não retoma
         if (e.code === "Escape" || e.code === "KeyP") resumeGame();
       } else if (gameState === "editor") {
         if (e.ctrlKey || e.metaKey) {
@@ -3071,8 +3177,9 @@
       renderKeybindGrid();
     }, true);
 
-    $("btn-open-settings").addEventListener("click", () => {
+    function openSettings() {
       $("cfg-quality").value = settings.quality;
+      $("cfg-engine").value = settings.engine === "canvas" ? "canvas" : "webgl";
       $("cfg-speed").value = settings.noteSpeed;
       $("cfg-speed-val").textContent = `${settings.noteSpeed.toFixed(1)}x`;
       $("cfg-offset").value = settings.offsetMs;
@@ -3083,7 +3190,9 @@
       renderKeybindGrid();
       $("settings-modal").classList.remove("hidden-view");
       measureScreen();
-    });
+    }
+    $("btn-open-settings").addEventListener("click", openSettings);
+    $("btn-pause-config").addEventListener("click", openSettings);
 
     // Quantos quadros por segundo o navegador entrega com a tela parada (sem o jogo rodando)
     function measureScreen() {
@@ -3110,6 +3219,7 @@
     $("btn-close-settings").addEventListener("click", () => { remappingTarget = null; $("settings-modal").classList.add("hidden-view"); });
     $("btn-save-settings").addEventListener("click", () => {
       settings.quality = $("cfg-quality").value;
+      settings.engine = $("cfg-engine").value;
       settings.noteSpeed = Number($("cfg-speed").value);
       settings.offsetMs = Number($("cfg-offset").value);
       settings.motionBlur = $("cfg-motion-blur").checked;
@@ -3118,6 +3228,12 @@
       remappingTarget = null;
       $("settings-modal").classList.add("hidden-view");
       showToast("Configurações salvas!");
+      // Salvou durante a partida (pausa): aplica na hora
+      if (gameState === "paused" && activeChart) {
+        resizeGameCanvas();
+        $("hud-debug").classList.toggle("hidden-view", !settings.showDebug);
+        renderGameScene(getSongTimeMs(), 0);
+      }
     });
 
     window.addEventListener("resize", () => {
@@ -4119,6 +4235,357 @@
       const noLogo = () => $("logo-box").classList.add("no-logo");
       img.addEventListener("error", noLogo);
       if (img.complete && !img.naturalWidth) noLogo();
+    }
+
+    // =========================================================================
+    // LUZES DO PALCO EM WEBGL (fragment shader: fachos, poças de luz, clarão e lasers)
+    // Renderiza numa textura pequena e o jogo a desenha por baixo da letra e da pista.
+    // =========================================================================
+    const GL_VERT = "attribute vec2 aPos; void main() { gl_Position = vec4(aPos, 0.0, 1.0); }";
+    const GL_FRAG = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform vec2 uRes;       // tamanho da textura (px)
+uniform float uK;        // escala css -> textura
+uniform vec2 uView;      // largura/altura da tela (css px)
+uniform vec4 uTrack;     // cx, topY, topW, inclinação
+uniform vec2 uTrack2;    // hitY, folga lateral
+uniform float uTime;     // segundos
+uniform vec4 uAudio;     // grave, bumbo, voz, caixa
+uniform vec3 uColBass;
+uniform vec3 uColSnare;
+uniform vec3 uColVocal;
+uniform float uBack;     // refletores de fundo (2 ou 4)
+uniform float uFan;      // lasers por lado (2 ou 4)
+
+float segDist(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+
+// Facho volumétrico: cone com borda suave que perde força com a distância + lente
+vec3 beam(vec2 p, vec2 s, vec2 t, float spread, vec3 c, float power) {
+  if (power <= 0.01) return vec3(0.0);
+  vec2 d = t - s;
+  float len = length(d);
+  vec2 dir = d / len;
+  vec2 rel = p - s;
+  float u = dot(rel, dir) / len;
+  float q = dot(rel, vec2(-dir.y, dir.x));
+  float hw = mix(4.0, spread, clamp(u, 0.0, 1.0));
+  float r = abs(q) / hw;
+  float att = u < 0.35 ? mix(1.0, 0.45, u / 0.35) : mix(0.45, 0.0, (u - 0.35) / 0.65);
+  float inside = step(0.0, u) * step(u, 1.0);
+  float prof = (1.0 - smoothstep(0.15, 1.0, r)) * 0.75 + exp(-r * r * 5.0) * 0.45;
+  vec3 b = c * power * att * prof * inside * 1.8;
+  float rl = 10.0 + power * 34.0;
+  float lens = max(0.0, 1.0 - length(p - s) / rl);
+  b += mix(c, vec3(1.0), 0.6) * power * 1.6 * lens * lens;
+  return b;
+}
+
+// Mancha de luz no chão do palco
+vec3 pool(vec2 p, vec2 c, float rx, vec3 col, float power) {
+  if (power <= 0.01) return vec3(0.0);
+  float d = length((p - c) / vec2(rx, rx * 0.28));
+  float f = max(0.0, 1.0 - d);
+  return col * power * f * f * 1.4;
+}
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+void main() {
+  vec2 P = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uK - 24.0;
+  float W = uView.x, H = uView.y;
+  float cx = uTrack.x, topY = uTrack.y;
+  float bass = uAudio.x, kick = uAudio.y, vocal = uAudio.z, snare = uAudio.w;
+  float t = uTime;
+
+  // Fundo + brilho do grave
+  vec3 col = vec3(0.0235, 0.0157, 0.051);
+  float bassGlow = 0.06 + bass * 0.2 + kick * 0.3;
+  float rr = length(P - vec2(cx, H * 0.4)) / (max(W, H) * 0.7);
+  float f = rr < 0.5 ? mix(1.0, 0.4, rr / 0.5) : mix(0.4, 0.0, clamp((rr - 0.5) / 0.5, 0.0, 1.0));
+  col = mix(col, uColBass, clamp(bassGlow * f, 0.0, 1.0));
+
+  vec3 L = vec3(0.0);
+  float rig = H * 0.07;
+
+  // Refletores de fundo: pulsam no bumbo e no grave
+  float back = 0.07 + bass * 0.14 + kick * 0.38;
+  for (int i = 0; i < 4; i++) {
+    if (float(i) >= uBack) break;
+    float fi = float(i);
+    float x = W * (0.14 + 0.72 * fi / (uBack - 1.0));
+    float sway = sin(t * 0.9 + fi * 1.7) * W * 0.16;
+    L += beam(P, vec2(x, rig), vec2(x + sway, H * 0.82), W * 0.07, uColBass, back);
+    L += pool(P, vec2(x + sway, H * 0.82), W * 0.13, uColBass, back * 0.7);
+  }
+
+  // Holofotes móveis laterais: seguem a voz
+  float voice = clamp(0.04 + vocal * 0.48, 0.0, 0.5);
+  for (int j = 0; j < 2; j++) {
+    float side = j == 0 ? -1.0 : 1.0;
+    float x = cx + side * W * 0.46;
+    float tx = cx + side * W * 0.2 - side * sin(t * 1.7) * W * 0.24;
+    float ty = H * (0.66 + cos(t * 1.1 + side) * 0.08);
+    L += beam(P, vec2(x, rig * 1.8), vec2(tx, ty), W * 0.09 + 20.0, uColVocal, voice);
+    L += pool(P, vec2(tx, ty), W * 0.16 + 30.0, uColVocal, voice * 0.75);
+  }
+
+  // Caixa: clarão e lasers
+  if (snare > 0.08) {
+    float fd = length(P - vec2(cx, topY)) / (max(W, H) * 0.75);
+    L += uColSnare * snare * 0.42 * max(0.0, 1.0 - fd);
+    for (int i = 1; i <= 4; i++) {
+      if (float(i) > uFan) break;
+      float y = H * (0.12 + float(i) * 0.11 + (1.0 - snare) * 0.08);
+      float d = min(segDist(P, vec2(cx, topY), vec2(0.0, y)), segDist(P, vec2(cx, topY), vec2(W, y)));
+      float ln = (1.0 - smoothstep(1.2, 3.6, d)) + exp(-d * 0.12) * 0.35;
+      L += uColSnare * snare * 0.9 * ln;
+    }
+  }
+
+  // Brilho suave (tone mapping): luzes fortes estouram sem cortar seco
+  L = 1.0 - exp(-L * 1.35);
+  col += L;
+
+  // Vinheta
+  float vd = length(P - vec2(cx, H * 0.48));
+  float r0 = min(W, H) * 0.35, r1 = max(W, H) * 0.75;
+  col *= 1.0 - 0.68 * clamp((vd - r0) / (r1 - r0), 0.0, 1.0);
+
+  // Sombra em volta da pista (acompanha a mesma geometria da pista)
+  if (P.y > topY - 6.0) {
+    float fy = clamp((P.y - topY) / (uTrack2.x - topY), 0.0, 1.5);
+    float hw = (uTrack.z + uTrack.w * (P.y - topY)) * 0.5 + uTrack2.y * (0.25 + 0.75 * fy);
+    float dist = abs(P.x - cx) - hw;
+    float fh = clamp((P.y - topY) / (H - topY), 0.0, 1.0);
+    for (int i = 1; i <= 5; i++) {
+      float e = float(i) * (3.0 + 6.0 * fh);
+      col *= 1.0 - 0.13 * (1.0 - smoothstep(e - 3.0, e, dist));
+    }
+  }
+
+  col += (hash(gl_FragCoord.xy) - 0.5) / 255.0; // evita faixas de cor
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+    const glx = { cv: document.createElement("canvas"), gl: null, u: {}, state: "idle" }; // idle | ready | failed | lost
+    const GL_UNIFORMS = ["uRes", "uK", "uView", "uTrack", "uTrack2", "uTime", "uAudio", "uColBass", "uColSnare", "uColVocal", "uBack", "uFan"];
+
+    function initGL() {
+      glx.state = "failed";
+      let gl = null;
+      const opts = { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance" };
+      try { gl = glx.cv.getContext("webgl", opts) || glx.cv.getContext("experimental-webgl", opts); } catch {}
+      if (!gl || gl.isContextLost()) return false;
+      const compile = (type, src) => {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        if (gl.getShaderParameter(sh, gl.COMPILE_STATUS)) return sh;
+        console.error("Shader:", gl.getShaderInfoLog(sh));
+        return null;
+      };
+      const vs = compile(gl.VERTEX_SHADER, GL_VERT);
+      const fs = compile(gl.FRAGMENT_SHADER, GL_FRAG);
+      if (!vs || !fs) return false;
+      const prog = gl.createProgram();
+      gl.attachShader(prog, vs);
+      gl.attachShader(prog, fs);
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.error(gl.getProgramInfoLog(prog)); return false; }
+      gl.useProgram(prog);
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); // 1 triângulo cobre a tela
+      const loc = gl.getAttribLocation(prog, "aPos");
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      glx.u = {};
+      for (const name of GL_UNIFORMS) glx.u[name] = gl.getUniformLocation(prog, name);
+      glx.gl = gl;
+      glx.state = "ready";
+      return true;
+    }
+    glx.cv.addEventListener("webglcontextlost", (e) => { e.preventDefault(); glx.state = "lost"; glx.gl = null; });
+    glx.cv.addEventListener("webglcontextrestored", () => { glx.state = "idle"; });
+
+    const hex3 = (hex) => {
+      const n = parseInt(hex.slice(1), 16);
+      return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+    };
+
+    // Retorna o canvas WebGL com a cena desenhada, ou null (o jogo usa o Canvas 2D)
+    function renderSceneGL(m, songMs, palette) {
+      if (glx.state === "idle" && !initGL()) showToast("WebGL indisponível: luzes em Canvas 2D.", 3500);
+      if (glx.state !== "ready") return null;
+      const gl = glx.gl, u = glx.u;
+      const low = settings.quality === "low";
+      const k = IS_MOBILE || low ? 0.3 : 0.5;
+      const w = Math.ceil((m.w + 48) * k), h = Math.ceil((m.h + 48) * k);
+      if (glx.cv.width !== w || glx.cv.height !== h) { glx.cv.width = w; glx.cv.height = h; }
+      gl.viewport(0, 0, w, h);
+      gl.uniform2f(u.uRes, w, h);
+      gl.uniform1f(u.uK, k);
+      gl.uniform2f(u.uView, m.w, m.h);
+      gl.uniform4f(u.uTrack, m.cx, m.topY, m.topW, m.slope);
+      gl.uniform2f(u.uTrack2, m.hitY, m.pad);
+      gl.uniform1f(u.uTime, songMs * 0.001);
+      gl.uniform4f(u.uAudio, dsp.bassSmooth, dsp.kickPulse, dsp.vocalSmooth, dsp.snarePulse);
+      gl.uniform3fv(u.uColBass, hex3(palette.bass));
+      gl.uniform3fv(u.uColSnare, hex3(palette.snare));
+      gl.uniform3fv(u.uColVocal, hex3(palette.vocal));
+      gl.uniform1f(u.uBack, low || IS_MOBILE ? 2 : 4);
+      gl.uniform1f(u.uFan, low ? 2 : 4);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      return glx.cv; // precisa ser copiado já, no mesmo quadro
+    }
+
+    // =========================================================================
+    // GLITCH CYBERPUNK DA TELA FINAL
+    // Fatias deslocadas da tela com separação de cores (magenta/ciano/amarelo), blocos de
+    // ruído e faixas coloridas por cima de tudo (HUD incluso). O HUD ainda treme via CSS.
+    // =========================================================================
+    const GLITCH_COLORS = ["#ff00aa", "#00f0ff", "#fcee0a", "#8b5cf6", "#39ff14"];
+    const GLITCH_TINTS = ["#ff2bd6", "#00f0ff", "#fcee0a"];
+    const GLITCH_REVEAL_MS = 1050; // quando a tela de resultados aparece
+    const GLITCH_TOTAL_MS = 1700;
+    const glitchCanvas = $("glitch-canvas");
+    const glitchCtx = glitchCanvas.getContext("2d");
+    const glitchSnap = document.createElement("canvas");
+    const glitchTints = GLITCH_TINTS.map(() => document.createElement("canvas"));
+    let glitchRaf = 0, glitchTimer = 0;
+
+    function cancelGlitch() {
+      cancelAnimationFrame(glitchRaf);
+      clearTimeout(glitchTimer);
+      glitchRaf = 0;
+      glitchCanvas.classList.add("hidden-view");
+      $("game-view").classList.remove("fx-glitch");
+    }
+
+    function startFinaleGlitch(onReveal) {
+      cancelGlitch();
+      const W = window.innerWidth, H = window.innerHeight;
+      glitchCanvas.width = W;
+      glitchCanvas.height = H;
+      // Cópias da última imagem do jogo (metade da resolução: barato e combina com o glitch)
+      const sw = Math.ceil(W / 2), sh = Math.ceil(H / 2);
+      glitchSnap.width = sw;
+      glitchSnap.height = sh;
+      glitchSnap.getContext("2d").drawImage(gameCanvas, 0, 0, sw, sh);
+      GLITCH_TINTS.forEach((color, i) => {
+        const cv = glitchTints[i];
+        cv.width = sw;
+        cv.height = sh;
+        const g = cv.getContext("2d");
+        g.drawImage(glitchSnap, 0, 0);
+        g.globalCompositeOperation = "lighter"; // dobra o brilho antes de tingir
+        g.drawImage(glitchSnap, 0, 0);
+        g.globalCompositeOperation = "multiply";
+        g.fillStyle = color;
+        g.fillRect(0, 0, sw, sh);
+      });
+
+      glitchCanvas.classList.remove("hidden-view");
+      $("game-view").classList.add("fx-glitch");
+
+      const g = glitchCtx;
+      const rnd = Math.random;
+      const pick = () => GLITCH_COLORS[(rnd() * GLITCH_COLORS.length) | 0];
+      const t0 = performance.now();
+      let revealed = false;
+      const reveal = () => { if (!revealed) { revealed = true; onReveal(); } };
+      const end = () => { reveal(); cancelGlitch(); };
+      glitchTimer = setTimeout(end, GLITCH_TOTAL_MS + 900); // garantia se a aba ficar em segundo plano
+
+      const frame = (now) => {
+        const el = now - t0;
+        if (el >= GLITCH_REVEAL_MS) reveal();
+        if (el >= GLITCH_TOTAL_MS) return end();
+        // Intensidade: sobe até a revelação e depois some
+        const k = el < GLITCH_REVEAL_MS
+          ? 0.25 + 0.75 * Math.pow(el / GLITCH_REVEAL_MS, 1.3)
+          : Math.max(0, 1 - (el - GLITCH_REVEAL_MS) / (GLITCH_TOTAL_MS - GLITCH_REVEAL_MS));
+
+        g.globalCompositeOperation = "source-over";
+        g.globalAlpha = 1;
+        g.clearRect(0, 0, W, H);
+
+        // Estouro de cor na hora da troca de tela
+        if (el > GLITCH_REVEAL_MS - 110 && el < GLITCH_REVEAL_MS + 50) {
+          g.fillStyle = "#05030a";
+          g.fillRect(0, 0, W, H);
+          for (let y = 0; y < H;) {
+            const bh = 8 + rnd() * 70;
+            g.globalAlpha = 0.35 + rnd() * 0.65;
+            g.fillStyle = pick();
+            g.fillRect(rnd() * W * 0.25, y, W * (0.5 + rnd() * 0.5), bh * 0.6);
+            y += bh;
+          }
+          g.globalAlpha = 1;
+        }
+
+        // Perda de sinal vertical: a imagem toda "rola"
+        if (rnd() < 0.12 * k) {
+          const off = Math.round(rnd() * H);
+          const dx = (rnd() - 0.5) * 40 * k;
+          g.drawImage(glitchSnap, 0, 0, sw, sh, dx, off, W, H);
+          g.drawImage(glitchSnap, 0, 0, sw, sh, dx, off - H, W, H);
+          g.globalCompositeOperation = "lighter";
+          g.drawImage(glitchTints[0], 0, 0, sw, sh, dx - 14 * k, off, W, H);
+          g.drawImage(glitchTints[1], 0, 0, sw, sh, dx + 14 * k, off, W, H);
+          g.drawImage(glitchTints[0], 0, 0, sw, sh, dx - 14 * k, off - H, W, H);
+          g.drawImage(glitchTints[1], 0, 0, sw, sh, dx + 14 * k, off - H, W, H);
+          g.globalCompositeOperation = "source-over";
+        }
+
+        // Fatias deslocadas com separação de canais RGB
+        const bands = Math.round(3 + k * 15);
+        for (let i = 0; i < bands; i++) {
+          const bh = Math.max(4, Math.round(rnd() * rnd() * H * 0.2 * (0.4 + k)));
+          const y = Math.round(rnd() * (H - bh));
+          const dx = (rnd() - 0.5) * W * 0.34 * k;
+          const split = (6 + rnd() * 26) * k;
+          g.globalCompositeOperation = "source-over";
+          g.drawImage(glitchSnap, 0, y / 2, sw, bh / 2, dx, y, W, bh);
+          g.globalCompositeOperation = "lighter";
+          g.drawImage(glitchTints[0], 0, y / 2, sw, bh / 2, dx - split, y, W, bh);
+          g.drawImage(glitchTints[1], 0, y / 2, sw, bh / 2, dx + split, y, W, bh);
+          if (rnd() < 0.3) g.drawImage(glitchTints[2], 0, y / 2, sw, bh / 2, dx + split * 0.45, y, W, bh);
+        }
+
+        // Faixas coloridas finas
+        g.globalCompositeOperation = "source-over";
+        for (let i = 0, n = Math.round(k * 9); i < n; i++) {
+          g.globalAlpha = 0.25 + rnd() * 0.55;
+          g.fillStyle = pick();
+          g.fillRect(rnd() * W * 0.6, rnd() * H, W * (0.1 + rnd() * 0.7), 2 + rnd() * 12 * k);
+        }
+        // Blocos de ruído
+        for (let i = 0, n = Math.round(k * 20); i < n; i++) {
+          g.globalAlpha = 0.5 + rnd() * 0.5;
+          g.fillStyle = pick();
+          g.fillRect(rnd() * W, rnd() * H, 10 + rnd() * 70, 4 + rnd() * 26);
+        }
+        // Clarão colorido de tela cheia
+        if (rnd() < 0.16 * k) {
+          g.globalCompositeOperation = "lighter";
+          g.globalAlpha = 0.1 + rnd() * 0.18;
+          g.fillStyle = pick();
+          g.fillRect(0, 0, W, H);
+        }
+        g.globalAlpha = 1;
+        g.globalCompositeOperation = "source-over";
+        glitchRaf = requestAnimationFrame(frame);
+      };
+      glitchRaf = requestAnimationFrame(frame);
     }
 
     // Inicialização
