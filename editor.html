@@ -10,6 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <link rel="apple-touch-icon" href="assets/logo.png" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Bangers&family=Bebas+Neue&family=Caveat:wght@700&family=Cinzel:wght@900&family=Creepster&family=Lobster&family=Luckiest+Guy&family=Monoton&family=Orbitron:wght@900&family=Pacifico&family=Permanent+Marker&family=Press+Start+2P&family=Righteous&family=Rubik+Glitch&family=Russo+One&display=swap" />
   <title>Rhythmé — Editor de Charts .her</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
@@ -411,6 +412,8 @@
       <summary class="cursor-pointer font-bold text-fuchsia-300">🎨 Luzes e letra</summary>
       <div class="flex flex-wrap items-center gap-2 pt-2">
         <select id="ed-palette" class="bg-slate-900 border border-white/20 rounded-lg px-2 py-1 text-white"></select>
+        <label class="flex items-center gap-1">Fontes de letras<select id="ed-lyric-font" class="bg-slate-900 border border-white/20 rounded-lg px-2 py-1 text-white"></select></label>
+        <span id="ed-font-preview" class="px-2 text-xl text-white">CORAÇÃO é canção 123</span>
         <label class="flex items-center gap-1">Bumbo<input id="ed-color-bass" type="color" class="w-8 h-7 bg-transparent cursor-pointer" /></label>
         <label class="flex items-center gap-1">Caixa<input id="ed-color-snare" type="color" class="w-8 h-7 bg-transparent cursor-pointer" /></label>
         <label class="flex items-center gap-1">Voz<input id="ed-color-vocal" type="color" class="w-8 h-7 bg-transparent cursor-pointer" /></label>
@@ -1037,6 +1040,7 @@
       edAudioName = ch.audioName || "audio.mp3";
       setBeatOffset(ch.beatOffsetMs || 0, false);
       edSetPalette(ch.palette);
+      edSetLyricFont(ch.lyricFont);
       edSetLyrics(ch.lyrics);
       edStems = ch.stems || null;
       edCover = ch.cover || "";
@@ -1076,6 +1080,7 @@
         videoBase64: edVideoBase64 || undefined,
         beatOffsetMs: edBeatOffset,
         palette: edGetPalette(),
+        lyricFont: $("ed-lyric-font").value,
         lyrics: edLyrics.length ? edLyrics : undefined,
         stems: edStems || undefined,
         cover: edCover || undefined,
@@ -1925,6 +1930,27 @@
       $("ed-lrc-status").textContent = verses ? `${verses} versos vinculados` : "Sem letra";
     }
 
+    // Fontes das letras (Google Fonts, licenças livres): [peso, escala do tamanho]
+    const LYRIC_FONTS = {
+      "Impact": [900, 1], "Anton": [400, 1], "Bebas Neue": [400, 1.15], "Russo One": [400, 0.92],
+      "Righteous": [400, 1], "Orbitron": [900, 0.85], "Cinzel": [900, 0.92], "Bangers": [400, 1.15],
+      "Luckiest Guy": [400, 0.95], "Permanent Marker": [400, 0.95], "Caveat": [700, 1.25],
+      "Pacifico": [400, 0.9], "Lobster": [400, 1.05], "Monoton": [400, 0.9], "Creepster": [400, 1.15],
+      "Rubik Glitch": [400, 0.95], "Press Start 2P": [400, 0.62]
+    };
+    const lyricFontName = (n) => (Object.hasOwn(LYRIC_FONTS, n) ? n : "Impact");
+    const lyricFontCss = (name, size) =>
+      `${LYRIC_FONTS[name][0]} ${size}px "${name}", Impact, "Arial Black", system-ui, sans-serif`;
+
+    function edSetLyricFont(name) {
+      const family = lyricFontName(name);
+      $("ed-lyric-font").value = family;
+      $("ed-font-preview").style.font = lyricFontCss(family, Math.round(20 * LYRIC_FONTS[family][1]));
+    }
+    for (const name of Object.keys(LYRIC_FONTS)) $("ed-lyric-font").add(new Option(name === "Impact" ? "Impact (padrão)" : name, name));
+    $("ed-lyric-font").addEventListener("change", (e) => edSetLyricFont(e.target.value));
+    edSetLyricFont("Impact");
+
     for (const name of Object.keys(PALETTES)) $("ed-palette").add(new Option(name, name));
     $("ed-palette").add(new Option("📺 Ambilight (vídeo)", "ambilight"));
     $("ed-palette").add(new Option("Personalizada", ""));
@@ -2019,7 +2045,7 @@
     // =========================================================================
     let draftSignature = "", draftAudio = "", draftReady = false;
     const draftState = () => [JSON.stringify(edNotes), $("ed-title").value, $("ed-artist").value, $("ed-bpm").value,
-      $("ed-offset").value, $("ed-leadin").value, $("ed-difficulty").value, edBeatOffset, JSON.stringify(edGetPalette()),
+      $("ed-offset").value, $("ed-leadin").value, $("ed-difficulty").value, edBeatOffset, JSON.stringify(edGetPalette()), $("ed-lyric-font").value,
       edLyrics.length, edLyrics[0]?.time, Boolean(edStems), edCover.length, edAudioName, edAudioBase64.length, edVideoName, edVideoBase64.length].join("|");
     async function saveDraft() {
       if (!draftReady) return;
