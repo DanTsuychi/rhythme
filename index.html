@@ -317,6 +317,44 @@
 
     /* ===== Foco da navegação por controle ===== */
     .pad-focus { outline: 3px solid #facc15 !important; outline-offset: 2px; box-shadow: 0 0 16px rgba(250, 204, 21, .65); }
+
+    /* ===== Multiplayer ===== */
+    .mp-player { display: flex; gap: .5rem; align-items: center; background: rgba(255,255,255,.06); border-radius: .9rem; padding: .7rem .8rem; font-size: .85rem; }
+    #mp-view button:disabled, #mp-results button:disabled { opacity: .4; cursor: default; }
+    [data-bad="1"] { color: #fb7185 !important; }
+    #mp-hud { position: fixed; z-index: 19; pointer-events: none; left: 50%; transform: translateX(-50%); top: 98px; width: min(94vw, 400px);
+      background: rgba(8,5,18,.66); border: 1px solid rgba(236,72,153,.4); border-radius: 14px; padding: 5px 10px 6px; color: #fff; font-variant-numeric: tabular-nums; }
+    #mp-hud .mp-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; }
+    #mp-hud .mp-side { min-width: 0; line-height: 1.15; }
+    #mp-hud .mp-side:last-child { text-align: right; }
+    #mp-hud .mp-name { font-size: 10px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #cbd5e1; }
+    #mp-hud .mp-score { font-size: 17px; font-weight: 900; }
+    #mp-hud .mp-info { font-size: 9px; color: #94a3b8; }
+    #mp-diff { font-size: 12px; font-weight: 900; text-align: center; }
+    #mp-hud[data-lead="me"] #mp-diff, #mp-hud[data-lead="me"] .mp-side:first-child .mp-score { color: #4ade80; }
+    #mp-hud[data-lead="op"] #mp-diff { color: #fb7185; }
+    #mp-hud[data-lead="op"] .mp-side:last-child .mp-score { color: #fb7185; }
+    .mp-bar { position: relative; height: 4px; border-radius: 4px; margin-top: 4px; background: rgba(255,255,255,.14); }
+    .mp-bar > i { display: block; height: 100%; border-radius: 4px; transition: width .2s linear; }
+    #mp-tug-wrap { background: #fb7185; }
+    #mp-tug { background: #4ade80; }
+    #mp-progress { background: linear-gradient(90deg, #c026d3, #facc15); }
+    #mp-progress-op { position: absolute; top: -2px; width: 3px; height: 8px; margin-left: -1px; background: #fff; }
+    #mp-net { font-size: 9px; text-align: center; color: #94a3b8; margin-top: 2px; }
+    @media (max-width: 899px) { #mp-hud { left: 8px; transform: none; width: min(calc(100vw - 54px), 400px); } }
+    @media (max-width: 899px) and (min-height: 501px) { #game-view.mp-on #hud-judgment { margin-top: 92px; } } /* julgamento abaixo do placar */
+    @media (min-width: 900px) { #mp-hud { left: auto; right: 12px; transform: none; top: 100px; width: 270px; } }
+    @media (max-height: 500px) { #mp-hud { left: auto; right: 8px; transform: none; top: 62px; width: 220px; } #mp-hud .mp-info { display: none; } }
+    .mp-res-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: .75rem; padding: .28rem .6rem; font-size: .8rem; font-variant-numeric: tabular-nums; }
+    .mp-res-row:nth-child(odd) { background: rgba(255,255,255,.05); border-radius: .5rem; }
+    .mp-res-row span { color: #94a3b8; min-width: 80px; }
+    .mp-res-row b:last-child { text-align: right; }
+    .mp-res-row b { text-align: left; }
+    .mp-best { color: #facc15; }
+    #mp-res-title { font-size: 1.7rem; font-weight: 900; overflow-wrap: anywhere; }
+    #mp-results[data-kind="win"] #mp-res-title { color: #4ade80; text-shadow: 0 0 18px rgba(74,222,128,.6); }
+    #mp-results[data-kind="lose"] #mp-res-title { color: #fb7185; }
+    #mp-results[data-kind="tie"] #mp-res-title { color: #facc15; }
   </style>
 </head>
 <body class="w-full h-full">
@@ -369,6 +407,10 @@
       <!-- Jogar (biblioteca online) -->
       <button id="btn-online" class="btn-arcade w-full py-4 px-6 rounded-2xl font-extrabold text-lg text-slate-950 bg-gradient-to-r from-cyan-300 via-sky-300 to-fuchsia-300 shadow-lg shadow-cyan-700/30 mb-3">
         ▶ Jogar
+      </button>
+
+      <button id="btn-multiplayer" class="btn-arcade w-full py-4 px-6 rounded-2xl font-extrabold text-lg text-white bg-gradient-to-r from-fuchsia-600 via-pink-500 to-orange-400 shadow-lg shadow-fuchsia-700/30 mb-3">
+        ⚔ Multiplayer Online
       </button>
 
       <!-- Demo embutida -->
@@ -450,6 +492,18 @@
         </div>
         <span id="hud-special-pct" class="text-[11px] font-mono text-yellow-200 w-8 text-right">0%</span>
       </div>
+    </div>
+
+    <!-- PLACAR DO MULTIPLAYER -->
+    <div id="mp-hud" class="hidden-view">
+      <div class="mp-row">
+        <div class="mp-side"><div id="mp-me-name" class="mp-name"></div><div id="mp-me-score" class="mp-score">0</div><div id="mp-me-info" class="mp-info"></div></div>
+        <div id="mp-diff">EMPATE</div>
+        <div class="mp-side"><div id="mp-op-name" class="mp-name"></div><div id="mp-op-score" class="mp-score">0</div><div id="mp-op-info" class="mp-info"></div></div>
+      </div>
+      <div id="mp-tug-wrap" class="mp-bar" title="Quem está vencendo"><i id="mp-tug" style="width:50%"></i></div>
+      <div class="mp-bar" title="Progresso da música"><i id="mp-progress" style="width:0"></i><span id="mp-progress-op"></span></div>
+      <div id="mp-net"></div>
     </div>
 
     <!-- MONITOR DE BANDAS DSP & FPS (OPCIONAL) -->
@@ -792,6 +846,78 @@
       <div id="song-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 max-w-6xl mx-auto"></div>
     </div>
   </section>
+
+  <!-- Multiplayer: criar/entrar e sala de espera -->
+  <section id="mp-view" class="hidden-view fixed inset-0 flex flex-col bg-[#080612] text-slate-100">
+    <header class="shrink-0 bg-[#120d22] border-b border-fuchsia-500/25 px-3 py-2 flex flex-wrap items-center gap-2 text-xs">
+      <button id="btn-mp-back" class="btn-arcade px-3 py-1.5 rounded-xl bg-white/10 font-bold">← Cancelar / Menu</button>
+      <span class="font-black text-base text-fuchsia-300 mr-auto">Multiplayer Online</span>
+      <span id="mp-user" class="text-cyan-300 font-bold"></span>
+    </header>
+    <div class="flex-1 overflow-y-auto custom-scroll p-4">
+      <div class="max-w-md mx-auto flex flex-col gap-3">
+        <div id="mp-entry" class="neon-card rounded-3xl p-5 flex flex-col gap-3 text-center">
+          <p class="text-sm text-slate-300">1 contra 1: a mesma música, ao mesmo tempo.</p>
+          <button id="btn-mp-create" class="btn-arcade py-4 rounded-2xl font-black text-lg bg-emerald-500 text-slate-950">Criar sala privada</button>
+          <form id="mp-join-form" class="flex gap-2">
+            <input id="mp-code-input" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="CÓDIGO" class="min-w-0 flex-1 bg-black/50 border border-white/20 rounded-xl px-3 py-2.5 text-white text-center font-mono text-lg uppercase tracking-widest select-text" />
+            <button type="submit" class="btn-arcade px-5 rounded-xl font-bold bg-cyan-500 text-slate-950">Entrar</button>
+          </form>
+        </div>
+        <div id="mp-room" class="hidden-view flex flex-col gap-3">
+          <div class="neon-card rounded-3xl p-4 text-center flex flex-col gap-2">
+            <span class="text-[11px] uppercase tracking-widest text-slate-400">Código da sala</span>
+            <span id="mp-code" class="text-4xl font-black font-mono tracking-[.3em] text-yellow-300 select-text"></span>
+            <div class="flex gap-2 text-sm">
+              <button id="btn-mp-copy" class="btn-arcade flex-1 py-2 rounded-xl font-bold bg-white/10">Copiar código</button>
+              <button id="btn-mp-share" class="btn-arcade flex-1 py-2 rounded-xl font-bold bg-cyan-500/20 border border-cyan-400/40 text-cyan-200">Compartilhar</button>
+            </div>
+          </div>
+          <div id="mp-players" class="flex flex-col gap-2"></div>
+          <div class="neon-card rounded-3xl p-4 flex flex-col gap-2 text-sm">
+            <p id="mp-song-info" class="font-bold"></p>
+            <div id="mp-host" class="hidden-view flex flex-col gap-2 text-xs">
+              <select id="mp-song" class="w-full bg-slate-900 border border-white/20 rounded-xl px-3 py-2 text-white text-sm"></select>
+              <label class="flex items-center gap-2">Velocidade <span id="mp-speed-val" class="text-yellow-300 font-bold">1.6x</span>
+                <input id="mp-speed" type="range" min="1" max="3" step="0.1" value="1.6" class="flex-1 accent-fuchsia-500" /></label>
+            </div>
+            <p id="mp-load" class="text-xs text-cyan-300"></p>
+            <button id="btn-mp-retry" class="hidden-view btn-arcade py-2 rounded-xl font-bold bg-white/10">Tentar carregar de novo</button>
+            <button id="btn-mp-ready" class="btn-arcade py-4 rounded-2xl font-black text-lg bg-emerald-500 text-slate-950">✔ Estou pronto</button>
+          </div>
+          <button id="btn-mp-leave" class="text-xs text-rose-300 py-1">Sair da sala</button>
+        </div>
+        <p id="mp-msg" class="text-sm text-center text-rose-300"></p>
+        <p id="mp-ping" class="text-[11px] text-center text-slate-400"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Multiplayer: confirmar saída durante a partida -->
+  <div id="mp-leave-modal" class="hidden-view fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="neon-card rounded-3xl p-6 w-full max-w-xs text-center flex flex-col gap-3">
+      <h2 class="text-xl font-black">Partida em andamento</h2>
+      <p id="mp-leave-text" class="text-sm text-slate-300"></p>
+      <button id="btn-mp-stay" class="btn-arcade py-3 rounded-2xl font-bold bg-emerald-500 text-slate-950">Continuar</button>
+      <button id="btn-mp-quit" class="btn-arcade py-3 rounded-2xl font-bold bg-rose-600 text-white">Abandonar partida</button>
+    </div>
+  </div>
+
+  <!-- Multiplayer: resultado comparativo -->
+  <div id="mp-results" class="hidden-view fixed inset-0 z-40 bg-black/85 flex items-center justify-center p-3">
+    <div class="neon-card rounded-3xl p-5 w-full max-w-md max-h-[94vh] overflow-y-auto custom-scroll text-center flex flex-col gap-3">
+      <h2 id="mp-res-title"></h2>
+      <p id="mp-res-song" class="text-xs text-slate-400"></p>
+      <div class="grid grid-cols-2 gap-3 text-sm font-black">
+        <span id="mp-res-me-name" class="truncate text-left text-cyan-300"></span>
+        <span id="mp-res-op-name" class="truncate text-right text-fuchsia-300"></span>
+      </div>
+      <div id="mp-res-rows"></div>
+      <p id="mp-res-diff" class="text-sm font-bold text-yellow-300"></p>
+      <button id="btn-mp-rematch" class="btn-arcade py-3 rounded-2xl font-bold bg-fuchsia-600 text-white">Revanche</button>
+      <button id="btn-mp-menu" class="btn-arcade py-3 rounded-2xl font-bold bg-white/10 text-slate-200 border border-white/15">Voltar ao menu</button>
+    </div>
+  </div>
 
   <!-- Login / Cadastro -->
   <div id="auth-modal" class="hidden-view fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
@@ -1680,6 +1806,11 @@
     // iPhone: toca mesmo com a chave de silencioso ligada
     try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
 
+    // Estado do multiplayer (o código fica na seção MULTIPLAYER)
+    const mp = { code: null, state: null, match: null, chart: null, channel: null, gen: 0, round: 0,
+      songKey: "", loadText: "", loadError: "", online: new Set(), connected: false, clockOffset: 0, retries: 0, invite: "" };
+    const noteSpeed = () => mp.match?.speed || settings.noteSpeed; // na partida online vale a da sala
+    let authNext = null; // para onde ir depois do login
     let activeChart = null;
     let gameState = "menu"; // menu | playing | paused | results | editor
     let rafId = 0;
@@ -1742,13 +1873,14 @@
         : null);
     }
 
-    function startGameplay(chartObj) {
+    function startGameplay(chartObj, online = false) {
       if (chartObj) setActiveChart(chartObj);
       if (!activeChart) return showToast("Nenhuma chart carregada.");
       keepFullscreen(); // se o jogador saiu da tela cheia, volta ao começar a música
 
       $("menu-view").classList.add("hidden-view");
       $("editor-view").classList.add("hidden-view");
+      $("mp-view").classList.add("hidden-view");
       $("game-view").classList.remove("hidden-view");
       $("pause-modal").classList.add("hidden-view");
       $("results-modal").classList.add("hidden-view");
@@ -1768,6 +1900,7 @@
         holding: false,
         holdDone: false
       })).sort((a, b) => a.time - b.time || a.lane - b.lane);
+      notesRuntime.forEach((n, i) => { n.idx = i; });
 
       resetStems(activeChart.stems);
       activePalette = readPalette(activeChart.palette);
@@ -1793,7 +1926,7 @@
       if (!gameAudio.usesElement) dsp.connectMediaElement(gameAudio);
       gameAudio.unlock();
       gameAudio.currentTime = 0;
-      startCountdown();
+      if (!online) startCountdown(); // online: a contagem é sincronizada pela sala
     }
 
     // 3, 2, 1... só começa depois que a música está pronta (no início e ao despausar)
@@ -1903,6 +2036,7 @@
       gameAudio.play().catch(() => {
         // Jogador já pausou ou saiu: ignora o erro atrasado
         if (token !== countdownToken || gameState !== "playing") return;
+        if (mp.match) return mpAskLeave("Toque em Continuar para liberar o áudio.");
         // Se o navegador bloquear, pausa sem cobrar penalidade
         gameState = "paused";
         $("pause-penalty").textContent = "Toque em Continuar para liberar o áudio.";
@@ -1916,6 +2050,12 @@
     let watchTime = -1, watchAt = 0, stallTries = 0;
     // O áudio parou de andar: tenta religar sozinho; só mostra a pausa se não voltar
     function audioStalled() {
+      if (mp.match) { // online não pausa: religa no ponto certo
+        watchAt = performance.now();
+        rafId = requestAnimationFrame(gameLoop);
+        gameAudio.pause();
+        return mpResync();
+      }
       releaseAllLanes();
       if (stallTries++ < 2) {
         gameAudio.pause();
@@ -1934,6 +2074,7 @@
 
     let resumingCount = false;
     function pauseGame() {
+      if (mp.match) return mpAskLeave(); // online a música não para
       // dá para pausar de novo durante o 3, 2, 1 (sem cobrar outra vez)
       if (gameState === "countdown" && resumingCount) {
         cancelCountdown();
@@ -1976,9 +2117,14 @@
     }
 
     // Trocou de aba ou de app: pausa, para a chart não correr sozinha
-    document.addEventListener("visibilitychange", () => { if (document.hidden) pauseGame(); });
+    document.addEventListener("visibilitychange", () => {
+      if (mp.match) { if (!document.hidden) { mpResync(); mpRefresh(); } }
+      else if (document.hidden) pauseGame();
+    });
 
     function returnToMenu() {
+      if (mp.code) mpTeardown();
+      $("mp-view").classList.add("hidden-view");
       cancelCountdown();
       cancelGlitch();
       gameAudio.pause();
@@ -1994,6 +2140,7 @@
     }
 
     function finishGame() {
+      if (mp.match) { if (mp.match.phase !== "done") mpFinishMatch(); return; }
       gameState = "finishing"; // a tela de resultados só aparece depois do glitch
       gameAudio.pause();
       const total = stats.perfect + stats.good + stats.ok + stats.miss;
@@ -2138,6 +2285,7 @@
       const effMult = specialActive ? mult * 2 : mult;
       score += basePts * effMult;
       laneFlash[note.lane] = 1.0;
+      mpLog([note.idx, basePts / 100, specialActive ? 1 : 0]);
 
       if (note.special) {
         buzz(35); // choque curto na nota estrela
@@ -2164,6 +2312,7 @@
     function registerMiss(note) {
       note.missed = true;
       stats.miss++;
+      mpLog([note.idx, 0, specialActive ? 1 : 0]);
       combo = 0;
       mult = 1;
       showJudgment("MISS");
@@ -2173,6 +2322,7 @@
     function activateSpecialMode() {
       if (specialActive || specialEnergy < 50) return;
       specialActive = true;
+      mpLog([-1, 5, Math.round(getSongTimeMs())]);
       buzz([35, 60, 35, 60, 35]); // três choques rápidos
       shakeStrength = 22; // tremor forte ao ativar o modo especial
       showToast("★ MODO ESPECIAL ATIVADO! (2x Pontos)");
@@ -2299,6 +2449,7 @@
         specialEnergy = Math.max(0, specialEnergy - dt * 11.5);
         if (specialEnergy <= 0) {
           specialActive = false;
+          mpLog([-1, 6, Math.round(getSongTimeMs())]);
           updateHUD();
         } else {
           setSpecialBar(Math.round(specialEnergy));
@@ -2330,6 +2481,7 @@
           } else if (emitSustainSpark) {
             const effMult = specialActive ? mult * 2 : mult;
             score += 20 * effMult;
+            mpLogTick(n.idx);
             const rp = getReceptorScreenPos(n.lane);
             spawnParticles(rp.x, rp.y, n.special ? "#facc15" : LANE_COLORS[n.lane].light, 3, 150);
             if ((sustainTick++ & 3) === 0) spawnBurst(rp.x, rp.y, n.special ? "#facc15" : LANE_COLORS[n.lane].hex, false, true);
@@ -2491,7 +2643,7 @@
       // Linhas de compasso/batida conforme BPM
       const bpm = Number(activeChart.bpm) || 120;
       const beatMs = 60000 / bpm;
-      const approachMs = APPROACH_MS / settings.noteSpeed;
+      const approachMs = APPROACH_MS / noteSpeed();
       const beatStart = Number(activeChart.beatOffsetMs) || 0;
       const firstBeat = Math.max(0, Math.floor((songMs - beatStart) / beatMs));
       ctx.strokeStyle = "rgba(255, 255, 255, 0.12)";
@@ -2590,7 +2742,7 @@
 
         // Riscos de velocidade (no lugar do borrão)
         if (doStreak && depth > 0.25) {
-          const stretch = rw * (0.7 + settings.noteSpeed * 0.4);
+          const stretch = rw * (0.7 + noteSpeed() * 0.4);
           ctx.strokeStyle = col;
           ctx.globalAlpha = 0.55;
           ctx.lineWidth = 3;
@@ -3525,7 +3677,7 @@
       leaveLane(lane);
     }
     function inHitZone(target, y) {
-      if (target.closest("#btn-game-pause, #touch-special-btn, #pause-modal, #results-modal")) return false;
+      if (target.closest("#btn-game-pause, #touch-special-btn, #pause-modal, #results-modal, #mp-leave-modal, #mp-results")) return false;
       return y >= getTrackMetrics().hitY - 110;
     }
 
@@ -4006,6 +4158,7 @@
     }
 
     async function goOnline() {
+      authNext = null;
       const missing = missingConfig();
       if (missing.length) return showToast(`Falta configurar: ${missing.join(", ")}`, 5000);
       if (!sb) return showToast("Não foi possível carregar o Supabase. Verifique a conexão.");
@@ -4056,7 +4209,9 @@
       user = data.session.user;
       $("auth-pass").value = "";
       show("auth-modal", false);
-      openOnline();
+      const next = authNext || openOnline;
+      authNext = null;
+      next();
     }
 
     // ---------- Biblioteca ----------
@@ -5945,7 +6100,7 @@ void main() {
         const now = performance.now();
         const dt = gameState === "paused" ? 0 : clamp((now - w3.last) / 1000, 0, 0.05);
         w3.last = now;
-        const approachMs = APPROACH_MS / settings.noteSpeed;
+        const approachMs = APPROACH_MS / noteSpeed();
         const zOfDepth = (depth) => w3.zAt(projectLanePoint(0, depth).y);
         const t = songMs * 0.001;
         const kick = dsp.kickPulse, snare = dsp.snarePulse, vocal = dsp.vocalSmooth, bass = dsp.bassSmooth;
@@ -6060,7 +6215,7 @@ void main() {
           o.star.visible = n.special;
           o.star.rotation.y = t * 4;
           // Motion blur: rastro proporcional à velocidade real da nota na pista
-          const length = blur ? zOfDepth(Math.max(0.02, depth - [0, 0.05, 0.09, 0.15][blur] * (0.6 + settings.noteSpeed * 0.3))) - z : 0;
+          const length = blur ? zOfDepth(Math.max(0.02, depth - [0, 0.05, 0.09, 0.15][blur] * (0.6 + noteSpeed() * 0.3))) - z : 0;
           o.trail.visible = blur > 0 && length > 0.05;
           o.trail.scale.z = Math.max(0.05, length);
           o.trail.material = w3.trailMat(col);
@@ -6415,10 +6570,10 @@ void main() {
 
     // ---------- Navegação dos menus ----------
     const PAD_LAYERS = [ // da camada de cima para a de baixo: [id, botão "voltar"]
-      ["load-modal", "btn-load-cancel"], ["request-modal", "btn-req-close"], ["ranking-modal", "btn-rank-close"],
+      ["mp-leave-modal", "btn-mp-stay"], ["load-modal", "btn-load-cancel"], ["request-modal", "btn-req-close"], ["ranking-modal", "btn-rank-close"],
       ["auth-modal", "btn-auth-cancel"], ["settings-modal", "btn-close-settings"], ["fs-modal", "btn-fs-close"],
       ["pause-modal", "btn-pause-resume"], ["results-modal", "btn-res-menu"],
-      ["online-view", "btn-online-back"], ["menu-view", null]
+      ["mp-results", "btn-mp-menu"], ["mp-view", "btn-mp-back"], ["online-view", "btn-online-back"], ["menu-view", null]
     ];
     const isShown = (id) => !$(id).classList.contains("hidden-view") && $(id).getClientRects().length > 0;
     const padLayer = () => PAD_LAYERS.find(([id]) => isShown(id));
@@ -6580,6 +6735,673 @@ void main() {
     });
     // mouse ou toque: some o destaque do controle
     window.addEventListener("pointerdown", () => setPadFocus(null));
+
+    // =========================================================================
+    // MULTIPLAYER ONLINE (2 JOGADORES) — SUPABASE REALTIME + FUNÇÕES NO BANCO
+    // O banco manda na sala (vagas, pronto, início, placar final);
+    // o Realtime leva presença, placar ao vivo e ping.
+    // =========================================================================
+    const MP_CLIENT = (() => {
+      const make = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+      try {
+        const id = sessionStorage.getItem("rhythme_mp_client") || make();
+        sessionStorage.setItem("rhythme_mp_client", id);
+        return id;
+      } catch { return make(); }
+    })();
+    const mpNum = (v, max) => (Number.isFinite(v) ? clamp(v, 0, max) : 0);
+    const mpOpp = () => mp.state?.players.find((p) => p.id !== user?.id) || null;
+    const mpMe = () => mp.state?.players.find((p) => p.id === user?.id) || null;
+    const mpServerNow = () => Date.now() + mp.clockOffset;
+    const fmt = (n) => Number(n || 0).toLocaleString("pt-BR");
+    const mpMsg = (text) => { $("mp-msg").textContent = text || ""; };
+
+    async function mpRpc(name, args) {
+      const { data, error } = await sb.rpc(name, args);
+      if (error) {
+        const missing = /could not find the function|does not exist|schema cache/i.test(error.message);
+        throw new Error(missing ? "Multiplayer não configurado: rode o supabase_multiplayer.sql no Supabase." : error.message);
+      }
+      return data;
+    }
+    const mpArgs = (extra) => ({ p_code: mp.code, p_client: MP_CLIENT, ...extra });
+
+    async function mpSyncClock() {
+      let best = Infinity;
+      for (let i = 0; i < 5; i++) {
+        const t0 = Date.now();
+        const server = await mpRpc("mp_now");
+        const rtt = Date.now() - t0;
+        if (rtt < best) { best = rtt; mp.clockOffset = Number(server) - (t0 + rtt / 2); }
+      }
+    }
+
+    // ---------- Entrada ----------
+    async function openMultiplayer() {
+      const missing = ["SUPABASE_URL", "SUPABASE_ANON_KEY"].filter((k) => !CONFIG[k]);
+      if (missing.length) return showToast(`Falta configurar: ${missing.join(", ")}`, 5000);
+      if (!sb) return showToast("Não foi possível carregar o Supabase. Verifique a conexão.");
+      dsp.ensureContext();
+      const { data } = await sb.auth.getSession();
+      user = data.session?.user || null;
+      if (!user) {
+        authNext = openMultiplayer;
+        $("auth-msg").textContent = "";
+        return show("auth-modal", true);
+      }
+      returnToMenu();
+      gameState = "mp";
+      show("menu-view", false);
+      show("mp-view", true);
+      $("mp-user").textContent = `👤 ${userName()}`;
+      mpMsg("");
+      mpRenderLobby();
+      if (mp.invite) { $("mp-code-input").value = mp.invite; mp.invite = ""; }
+    }
+
+    async function mpEnter(create) {
+      if (mp.busy) return;
+      const code = $("mp-code-input").value.trim().toUpperCase();
+      if (!create && !/^[A-Z0-9]{6}$/.test(code)) return mpMsg("Digite o código de 6 caracteres.");
+      mp.busy = true;
+      mpMsg(create ? "Criando sala..." : "Entrando...");
+      try {
+        await mpSyncClock();
+        let state = create
+          ? await mpRpc("mp_create", { p_client: MP_CLIENT })
+          : await mpRpc("mp_join", { p_code: code, p_client: MP_CLIENT });
+        mp.code = state.code;
+        // partida que ficou para trás (página recarregada) conta como abandono
+        if (state.status === "playing") {
+          await mpRpc("mp_leave", mpArgs());
+          state = await mpRpc("mp_join", { p_code: state.code, p_client: MP_CLIENT });
+        }
+        if (gameState !== "mp") { // saiu enquanto carregava
+          await mpRpc("mp_leave", mpArgs());
+          mp.code = null;
+          return;
+        }
+        mp.round = state.round;
+        mpMsg("");
+        await mpConnect();
+        mp.beat = setInterval(mpRefresh, 3000);
+        mp.pingTimer = setInterval(mpPing, 2000);
+        mpApply(state);
+        mpSend("state", {});
+        if (state.players[0]?.id === user.id) mpFillSongs();
+      } catch (err) {
+        mpMsg(err.message);
+      } finally {
+        mp.busy = false;
+      }
+    }
+
+    // ---------- Canal em tempo real (com reconexão) ----------
+    async function mpConnect() {
+      const gen = ++mp.gen;
+      clearTimeout(mp.retryTimer);
+      mp.connected = false;
+      if (mp.channel) { const old = mp.channel; mp.channel = null; await sb.removeChannel(old); }
+      if (gen !== mp.gen || !mp.code) return;
+      try { await sb.realtime.setAuth(); } catch {}
+      // nunca deixa dois canais da mesma sala abertos
+      for (const c of sb.getChannels?.() || []) if (c.topic === `realtime:mp:${mp.code}`) await sb.removeChannel(c);
+      if (gen !== mp.gen || !mp.code) return;
+      const ch = sb.channel(`mp:${mp.code}`, { config: { private: true, broadcast: { self: false }, presence: { key: user.id } } });
+      mp.channel = ch;
+      ch.on("broadcast", { event: "score" }, ({ payload }) => mpOnScore(payload))
+        .on("broadcast", { event: "state" }, () => mpRefresh())
+        .on("broadcast", { event: "ping" }, ({ payload }) => mpSend("pong", { t: payload?.t }))
+        .on("broadcast", { event: "pong" }, ({ payload }) => {
+          mp.oppPing = Math.round(mpNum(Date.now() - payload?.t, 60000));
+          mpRenderNet();
+        })
+        .on("presence", { event: "sync" }, () => {
+          if (gen !== mp.gen) return;
+          mp.online = new Set(Object.keys(ch.presenceState()));
+          mpRefresh();
+        })
+        .subscribe((status) => {
+          if (gen !== mp.gen) return;
+          if (status === "SUBSCRIBED") {
+            mp.connected = true;
+            mp.retries = 0;
+            mpMsg("");
+            ch.track({ at: Date.now() });
+            mpSend("state", {});
+          } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status)) {
+            mp.connected = false;
+            mp.online = new Set();
+            clearTimeout(mp.retryTimer);
+            if (mp.retries >= 2) mpMsg("Não consigo abrir o canal em tempo real. Confira a internet e se o SQL do multiplayer foi executado.");
+            mp.retryTimer = setTimeout(mpConnect, Math.min(10000, 1500 * 2 ** mp.retries++));
+          }
+          mpRenderNet();
+          mpRenderLobby();
+        });
+    }
+    function mpSend(event, payload) {
+      if (mp.channel && mp.connected) mp.channel.send({ type: "broadcast", event, payload });
+    }
+    function mpPing() {
+      if (mp.online.has(mpOpp()?.id)) mpSend("ping", { t: Date.now() });
+      else mp.oppPing = null;
+      mpRenderNet();
+    }
+    window.addEventListener("online", () => { if (mp.code) { mpConnect(); mpRefresh(); } });
+
+    async function mpRefresh() {
+      if (!mp.code || mp.fetching) { mp.again = Boolean(mp.code); return; }
+      mp.fetching = true;
+      const code = mp.code, t0 = Date.now();
+      try {
+        const state = await mpRpc("mp_state", mpArgs());
+        mp.serverPing = Date.now() - t0;
+        mp.netError = false;
+        if (mp.code === code) mpApply(state);
+      } catch (err) {
+        if (mp.code === code) {
+          if (/não encontrada|não está nesta sala|outro aparelho/i.test(err.message)) {
+            showToast(err.message, 4000);
+            returnToMenu();
+          } else mp.netError = true;
+        }
+      } finally {
+        mp.fetching = false;
+        mpRenderNet();
+        if (mp.again) { mp.again = false; mpRefresh(); }
+      }
+    }
+
+    function mpApply(state) {
+      if (!mp.code || state.code !== mp.code) return;
+      // resposta atrasada de uma rodada anterior não volta o relógio
+      if (mp.state && state.round < mp.state.round) return;
+      mp.state = state;
+      if (state.mismatch) mpMsg("As charts dos dois aparelhos são diferentes. Atualizem a música e marquem Pronto de novo.");
+      const songKey = state.song ? `${state.song.id}` : "";
+      if (songKey !== mp.songKey) mpLoadSong(state.song);
+
+      if (state.status === "playing" && state.round > mp.round) {
+        mp.round = state.round;
+        mpStartMatch(state);
+      } else if (state.status === "finished" && state.round === mp.round && mp.match) {
+        if (state.forfeit && state.forfeit !== user.id && mp.match.phase !== "done") mpEndByForfeit();
+        else if (state.forfeit === user.id) { showToast("Você ficou muito tempo fora: partida perdida.", 4000); returnToMenu(); return; }
+      }
+      // o dono mudou a música enquanto o outro via o resultado
+      if (state.status === "lobby" && mp.match?.phase === "done") mpBackToLobby();
+      mpRenderLobby();
+      mpRenderResults();
+    }
+
+    // ---------- Música e chart ----------
+    async function mpFillSongs() {
+      const select = $("mp-song");
+      const paint = () => {
+        select.textContent = "";
+        select.add(new Option("Escolha a música...", ""));
+        select.add(new Option("Neon Pulse (Demo embutida)", "demo"));
+        for (const s of songs) select.add(new Option(`${s.title} — ${s.artist}`, s.id));
+        select.value = mp.state?.song?.id || "";
+      };
+      paint();
+      if (!songs.length && CONFIG.GOOGLE_API_KEY && CONFIG.DRIVE_FOLDER) {
+        try { songs = buildSongs(await listDriveFiles()); paint(); }
+        catch (err) { mpMsg(`Biblioteca indisponível (${err.message}). A demo funciona.`); }
+      }
+    }
+
+    async function mpChooseSong() {
+      const id = $("mp-song").value;
+      if (!id) return;
+      const song = id === "demo"
+        ? { id: "demo", title: "Neon Pulse (Demo)", artist: "Rhythmé" }
+        : songs.find((s) => s.id === id);
+      try {
+        mpApply(await mpRpc("mp_set_song", mpArgs({
+          p_song: { id: song.id, title: song.title, artist: song.artist },
+          p_speed: Number($("mp-speed").value)
+        })));
+        mpSend("state", {});
+      } catch (err) { mpMsg(err.message); }
+    }
+
+    const sha256 = async (bytes) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+      .map((b) => b.toString(16).padStart(2, "0")).join("");
+    // Mesma ordem usada na partida: é o índice de cada nota no registro enviado ao servidor
+    const mpManifest = (chart) => chart.notes.map((n) => ({
+      time: Number(n.time) || 0, lane: clamp(Number(n.lane) || 0, 0, 4),
+      duration: Math.max(0, Number(n.duration) || 0), special: Boolean(n.special)
+    })).sort((a, b) => a.time - b.time || a.lane - b.lane)
+      .map((n) => [Math.round(n.time), Math.round(n.duration), n.special ? 1 : 0]);
+
+    async function mpLoadSong(song) {
+      mp.songKey = song ? `${song.id}` : "";
+      mp.chart = null;
+      mp.loadError = "";
+      mp.abort?.abort();
+      if (!song) { mp.loadText = ""; return mpRenderLobby(); }
+      const key = mp.songKey, abort = (mp.abort = new AbortController());
+      mp.loadText = "Carregando a música...";
+      mpRenderLobby();
+      try {
+        let chart, bytes;
+        if (song.id === "demo") {
+          await new Promise((r) => setTimeout(r, 30));
+          chart = buildDemoChartAndAudio();
+          bytes = new TextEncoder().encode(JSON.stringify([chart.bpm, chart.notes]));
+        } else {
+          if (!/^[\w-]+$/.test(song.id)) throw new Error("Música inválida");
+          const res = await fetch(driveMedia(song.id), { signal: abort.signal });
+          if (!res.ok) throw new Error(`Drive respondeu ${res.status}`);
+          bytes = await readWithProgress(res, (l, t) => {
+            if (mp.songKey !== key) return;
+            mp.loadText = t ? `Carregando ${Math.round((l / t) * 100)}%` : `Carregando ${(l / 1e6).toFixed(1)} MB`;
+            $("mp-load").textContent = mp.loadText;
+          });
+          chart = JSON.parse(new TextDecoder().decode(bytes));
+          if (chart.format !== "rhythme-her" || !Array.isArray(chart.notes) || !chart.notes.length || !chart.audioBase64) {
+            throw new Error("Arquivo .her inválido ou sem áudio");
+          }
+        }
+        const hash = await sha256(bytes);
+        if (mp.songKey !== key) return;
+        setActiveChart(chart);
+        await gameAudio.ready;
+        if (settings.gfxMode === "3d") await Promise.race([ensureThree(), new Promise((r) => setTimeout(r, 4000))]);
+        if (mp.songKey !== key) return;
+        mp.chart = chart;
+        mp.hash = hash;
+        mp.manifest = mpManifest(chart);
+        mp.loadText = "Música pronta ✓";
+      } catch (err) {
+        if (mp.songKey !== key || err.name === "AbortError") return;
+        mp.loadError = `Não foi possível carregar a música: ${err.message}. A partida não pode começar.`;
+        mp.loadText = "";
+      }
+      mpRenderLobby();
+    }
+
+    // "Pronto" e "Revanche": o toque libera o áudio no celular
+    async function mpSetReady(ready) {
+      if (ready && !mp.chart) return showToast("A música ainda não está carregada.");
+      if (ready) { dsp.ensureContext(); gameAudio.unlock(); keepFullscreen(); }
+      try {
+        if (ready) await mpSyncClock();
+        mpApply(await mpRpc("mp_ready", mpArgs({
+          p_ready: ready, p_hash: ready ? mp.hash : null, p_manifest: ready ? mp.manifest : null
+        })));
+        mpSend("state", {});
+      } catch (err) { showToast(err.message, 4000); }
+    }
+
+    // ---------- Partida ----------
+    function mpStartMatch(state) {
+      if (!mp.chart || mp.songKey !== `${state.song.id}`) return mpLeaveRoom("Sua música não estava carregada.");
+      mpCloseResults();
+      const startLocal = state.start_at - mp.clockOffset;
+      mp.match = {
+        phase: "countdown", round: state.round, startLocal, speed: clamp(Number(state.speed) || 1.6, 1, 3),
+        events: [], seq: 0, lastSent: "", sentAt: 0, submitted: false,
+        opp: { s: 0, c: 0, a: 100, p: 0, seq: -1 },
+        maxScore: mp.manifest.reduce((t, n) => t + 2400 + (Math.ceil(n[1] / 50) + 4) * 160, 0)
+      };
+      show("mp-view", false);
+      startGameplay(undefined, true);
+      show("mp-hud", true);
+      $("game-view").classList.add("mp-on");
+      mpRenderHud();
+      mp.hudTimer = setInterval(mpTick, 250);
+      mpCountdown();
+    }
+
+    function mpCountdown() {
+      const token = ++countdownToken;
+      const match = mp.match;
+      const label = $("countdown-num");
+      gameState = "countdown";
+      resumingCount = false;
+      cancelAnimationFrame(rafId);
+      clock = null;
+      $("countdown").classList.remove("hidden-view");
+      const paint = () => {
+        if (token !== countdownToken || match.phase !== "countdown") return;
+        const left = match.startLocal - Date.now();
+        const text = left > 3000 ? "…" : String(Math.max(1, Math.ceil(left / 1000)));
+        if (label.textContent !== text) {
+          label.textContent = text;
+          label.classList.remove("rock-in");
+          void label.offsetWidth;
+          label.classList.add("rock-in");
+        }
+        renderGameScene(0, 0.016);
+        rafId = requestAnimationFrame(paint);
+      };
+      paint();
+      // o início usa um relógio à parte: não depende da tela estar desenhando
+      match.startTimer = setTimeout(() => {
+        if (token !== countdownToken || mp.match !== match) return;
+        match.phase = "playing";
+        const late = (Date.now() - match.startLocal) / 1000;
+        if (late > 0.15) gameAudio.currentTime = late;
+        beginPlaying();
+        $("countdown").classList.remove("hidden-view");
+        label.textContent = "GO!";
+        buzz([40, 40, 40]);
+        setTimeout(() => { if (gameState === "playing") $("countdown").classList.add("hidden-view"); }, 650);
+      }, Math.max(0, match.startLocal - Date.now() - 50));
+    }
+
+    // Depois de sair da aba ou travar: volta para o ponto em que a partida está
+    function mpResync() {
+      const match = mp.match;
+      if (!match || match.phase !== "playing" || gameState !== "playing") return;
+      const expected = (Date.now() - match.startLocal) / 1000;
+      const duration = gameAudio.duration;
+      if (duration && expected >= duration) return finishGame();
+      if (!gameAudio.paused && Math.abs(gameAudio.currentTime - expected) < 0.3) return;
+      gameAudio.pause();
+      gameAudio.currentTime = Math.max(0, expected);
+      clock = null;
+      watchAt = performance.now();
+      gameAudio.play().catch(() => mpAskLeave("Toque em Continuar para liberar o áudio."));
+    }
+
+    function mpAskLeave(text) {
+      if (!mp.match || mp.match.phase === "done") return;
+      $("mp-leave-text").textContent = typeof text === "string" ? text
+        : "No multiplayer a música não para. Sair agora dá a vitória ao adversário.";
+      show("mp-leave-modal", true);
+    }
+
+    function mpLog(event) {
+      if (mp.match && mp.match.phase !== "done") mp.match.events.push(event);
+    }
+    function mpLogTick(idx) {
+      const ev = mp.match?.events;
+      if (!ev) return;
+      const sp = specialActive ? 1 : 0, last = ev[ev.length - 1];
+      if (last && last[0] === idx && last[1] === 4 && last[2] === sp) last[3]++;
+      else ev.push([idx, 4, sp, 1]);
+    }
+
+    const mpAccuracy = () => {
+      const total = stats.perfect + stats.good + stats.ok + stats.miss;
+      return total ? Math.round(((stats.perfect + stats.good * 0.75 + stats.ok * 0.45) / total) * 1000) / 10 : 100;
+    };
+    const mpMyLive = () => ({
+      s: score, c: combo, a: mpAccuracy(),
+      p: gameAudio.duration ? Math.round(clamp(gameAudio.currentTime / gameAudio.duration, 0, 1) * 100) : 0
+    });
+
+    // 4 vezes por segundo: HUD e envio (só quando muda, ou 1 vez por segundo)
+    function mpTick() {
+      const match = mp.match;
+      if (!match || match.phase === "done") return;
+      const live = mpMyLive();
+      const key = `${live.s}|${live.c}|${live.a}`;
+      if (key !== match.lastSent || Date.now() - match.sentAt >= 1000) {
+        match.lastSent = key;
+        match.sentAt = Date.now();
+        mpSend("score", { r: match.round, n: ++match.seq, ...live });
+      }
+      mpRenderHud();
+    }
+
+    // Dados do adversário são conferidos antes de ir para a tela
+    function mpOnScore(d) {
+      const match = mp.match;
+      if (!match || !d || d.r !== match.round || !Number.isInteger(d.n) || d.n <= match.opp.seq) return;
+      match.opp = { seq: d.n, s: Math.round(mpNum(d.s, match.maxScore)), c: Math.round(mpNum(d.c, mp.manifest.length)), a: mpNum(d.a, 100), p: mpNum(d.p, 100) };
+    }
+
+    function mpRenderHud() {
+      const match = mp.match;
+      if (!match) return;
+      const me = mpMyLive(), op = match.opp, diff = me.s - op.s;
+      setText("mp-me-name", userName());
+      setText("mp-op-name", mpOpp()?.name || "Adversário");
+      setText("mp-me-score", fmt(me.s));
+      setText("mp-op-score", fmt(op.s));
+      setText("mp-me-info", `${me.c}x combo · ${me.a}%`);
+      setText("mp-op-info", `${op.c}x combo · ${op.a}%`);
+      setText("mp-diff", diff > 0 ? `▲ +${fmt(diff)}` : diff < 0 ? `▼ −${fmt(-diff)}` : "EMPATE");
+      $("mp-hud").dataset.lead = diff > 0 ? "me" : diff < 0 ? "op" : "tie";
+      const total = me.s + op.s;
+      $("mp-tug").style.width = `${total ? (me.s / total) * 100 : 50}%`;
+      $("mp-progress").style.width = `${me.p}%`;
+      $("mp-progress-op").style.left = `${op.p}%`;
+      const away = !mp.online.has(mpOpp()?.id);
+      setText("mp-net", !mp.connected ? "● Reconectando..." : away ? "● Adversário sem conexão" : `● ${mp.oppPing ?? "–"} ms`);
+      $("mp-net").dataset.bad = !mp.connected || away ? "1" : "";
+    }
+
+    // Fim da música: envia o registro e espera o adversário
+    function mpFinishMatch() {
+      const match = mp.match;
+      gameState = "finishing";
+      gameAudio.pause();
+      cancelAnimationFrame(rafId);
+      notesRuntime.forEach((n) => { if (!n.hit && !n.missed) registerMiss(n); });
+      releaseAllLanes();
+      mpSend("score", { r: match.round, n: ++match.seq, ...mpMyLive(), p: 100 });
+      match.mine = { score, accuracy: mpAccuracy(), max_combo: maxCombo, ...stats };
+      match.phase = "done";
+      mpStopMatchUi();
+      mpSubmit(match);
+      startFinaleGlitch(() => {
+        if (mp.match !== match) return;
+        gameState = "results";
+        show("mp-results", true);
+        mpRenderResults();
+      });
+    }
+
+    async function mpSubmit(match, attempt = 0) {
+      if (mp.match !== match || match.submitted) return;
+      try {
+        const state = await mpRpc("mp_finish", mpArgs({ p_round: match.round, p_events: match.events }));
+        match.submitted = true;
+        mpApply(state);
+        mpSend("state", {});
+      } catch (err) {
+        if (/inválido|incompleto/i.test(err.message)) { match.error = err.message; return mpRenderResults(); }
+        match.error = /cedo_demais/.test(err.message) ? "" : "Sem conexão: tentando enviar de novo...";
+        mpRenderResults();
+        if (attempt < 60) setTimeout(() => mpSubmit(match, attempt + 1), 2000);
+      }
+    }
+
+    // O adversário abandonou: encerra aqui com vitória por W.O.
+    function mpEndByForfeit() {
+      const match = mp.match;
+      match.mine = { score, accuracy: mpAccuracy(), max_combo: maxCombo, ...stats };
+      match.phase = "done";
+      clearTimeout(match.startTimer);
+      cancelCountdown();
+      gameAudio.pause();
+      cancelAnimationFrame(rafId);
+      releaseAllLanes();
+      mpStopMatchUi();
+      gameState = "results";
+      show("mp-results", true);
+    }
+
+    function mpStopMatchUi() {
+      clearInterval(mp.hudTimer);
+      show("mp-hud", false);
+      $("game-view").classList.remove("mp-on");
+      show("mp-leave-modal", false);
+      $("countdown").classList.add("hidden-view");
+    }
+
+    // ---------- Resultados ----------
+    function mpCloseResults() { show("mp-results", false); }
+
+    function mpRenderResults() {
+      const match = mp.match, state = mp.state;
+      if (!match || match.phase !== "done" || !state) return;
+      const opp = mpOpp();
+      if (opp) match.oppName = opp.name;
+      const done = state.status === "finished" && state.round === match.round;
+      const forfeit = done && state.forfeit && state.forfeit !== user.id;
+      const oppId = Object.keys(state.results || {}).find((id) => id !== user.id);
+      const mine = (done && state.results[user.id]) || match.mine;
+      const theirs = done && oppId ? state.results[oppId] : null;
+      let title = "Aguardando o adversário...", kind = "wait", diffText = "";
+      if (forfeit) { title = "VITÓRIA POR W.O.!"; kind = "win"; diffText = "O adversário saiu da partida."; }
+      else if (done && theirs && state.results[user.id]) {
+        const diff = mine.score - theirs.score;
+        title = diff > 0 ? "🏆 VOCÊ VENCEU!" : diff < 0 ? `${match.oppName || "Adversário"} VENCEU` : "EMPATE!";
+        kind = diff > 0 ? "win" : diff < 0 ? "lose" : "tie";
+        diffText = diff ? `Diferença: ${fmt(Math.abs(diff))} pontos` : "Pontuações iguais";
+      }
+      if (match.error) diffText = match.error;
+      $("mp-res-title").textContent = title;
+      $("mp-results").dataset.kind = kind;
+      $("mp-res-song").textContent = `${state.song?.title || ""} — ${state.song?.artist || ""}`;
+      $("mp-res-diff").textContent = diffText;
+      $("mp-res-me-name").textContent = `${userName()} (você)`;
+      $("mp-res-op-name").textContent = match.oppName || "Adversário";
+      const rows = [["Pontuação", "score"], ["Precisão", "accuracy"], ["Combo máx.", "max_combo"], ["Perfect", "perfect"], ["Good", "good"], ["OK", "ok"], ["Miss", "miss"]];
+      const body = $("mp-res-rows");
+      body.textContent = "";
+      for (const [label, field] of rows) {
+        const show_ = (r) => (!r ? "—" : field === "accuracy" ? `${r[field]}%` : fmt(r[field]));
+        const better = theirs && (field === "miss" ? mine[field] < theirs[field] : mine[field] > theirs[field]);
+        const worse = theirs && !better && mine[field] !== theirs[field];
+        const row = el("div", "mp-res-row");
+        row.append(el("b", better ? "mp-best" : "", show_(mine)), el("span", "", label), el("b", worse ? "mp-best" : "", show_(theirs)));
+        body.appendChild(row);
+      }
+      const me = mpMe(), there = Boolean(opp);
+      const btn = $("btn-mp-rematch");
+      btn.disabled = !done || (there && !mp.chart);
+      btn.textContent = !done ? "Revanche" : !there ? "Voltar para a sala" : me?.ready ? "Aguardando o adversário... (cancelar)" : opp.ready ? "Aceitar revanche!" : "Revanche";
+      if (me?.ready) btn.disabled = false;
+    }
+
+    function mpBackToLobby() {
+      mp.match = null;
+      mpCloseResults();
+      $("game-view").classList.add("hidden-view");
+      show("mp-view", true);
+      gameState = "mp";
+      startMenuBg();
+    }
+
+    // ---------- Sala na tela ----------
+    function mpRenderLobby() {
+      const state = mp.code ? mp.state : null;
+      show("mp-entry", !state);
+      show("mp-room", Boolean(state));
+      if (!state) return;
+      $("mp-code").textContent = state.code;
+      const list = $("mp-players");
+      list.textContent = "";
+      for (let slot = 1; slot <= 2; slot++) {
+        const p = state.players.find((x) => x.slot === slot);
+        const row = el("div", "mp-player");
+        if (!p) row.append(el("span", "text-slate-400", "Esperando o segundo jogador entrar..."));
+        else {
+          const mine = p.id === user.id;
+          const on = mine ? mp.connected : mp.online.has(p.id);
+          row.append(
+            el("span", on ? "text-emerald-400" : "text-rose-400", "●"),
+            el("span", "flex-1 font-bold truncate", `${p.name}${mine ? " (você)" : ""}${slot === 1 ? " 👑" : ""}`),
+            el("span", p.ready ? "font-black text-emerald-300" : "text-slate-400", p.ready ? "PRONTO" : on ? "na sala" : "offline")
+          );
+        }
+        list.appendChild(row);
+      }
+      const host = mpMe()?.slot === 1;
+      show("mp-host", host);
+      if (host && !$("mp-song").options.length) mpFillSongs();
+      if (host && document.activeElement !== $("mp-song")) $("mp-song").value = state.song?.id || "";
+      $("mp-song-info").textContent = state.song
+        ? `🎵 ${state.song.title} — ${state.song.artist} · velocidade ${Number(state.speed).toFixed(1)}x`
+        : host ? "Escolha a música abaixo." : "Esperando o dono da sala escolher a música...";
+      $("mp-load").textContent = mp.loadError || mp.loadText;
+      $("mp-load").dataset.bad = mp.loadError ? "1" : "";
+      show("btn-mp-retry", Boolean(mp.loadError));
+      const ready = mpMe()?.ready;
+      const btn = $("btn-mp-ready");
+      btn.disabled = !ready && (!mp.chart || state.players.length < 2 || !mp.connected);
+      btn.textContent = ready ? "Cancelar pronto" : "✔ Estou pronto";
+    }
+
+    function mpRenderNet() {
+      $("mp-ping").textContent = !mp.code ? "" : mp.netError || !mp.connected
+        ? "🔴 Reconectando..."
+        : `🟢 Servidor ${mp.serverPing ?? "–"} ms · Adversário ${mp.oppPing ?? "–"} ms`;
+    }
+
+    // ---------- Saída ----------
+    function mpTeardown() {
+      const code = mp.code;
+      if (code) {
+        mpSend("state", {});
+        sb.rpc("mp_leave", { p_code: code, p_client: MP_CLIENT }).then(() => {
+          // avisa o outro depois que o banco já registrou a saída
+          channel?.send({ type: "broadcast", event: "state", payload: {} });
+          setTimeout(() => channel && sb.removeChannel(channel), 300);
+        });
+      }
+      const channel = mp.channel;
+      clearInterval(mp.beat);
+      clearInterval(mp.pingTimer);
+      clearTimeout(mp.retryTimer);
+      clearTimeout(mp.match?.startTimer);
+      mp.abort?.abort();
+      mpStopMatchUi();
+      mpCloseResults();
+      Object.assign(mp, { code: null, state: null, match: null, channel: null, connected: false, online: new Set(),
+        chart: null, songKey: "", loadText: "", loadError: "", round: 0, oppPing: null, serverPing: null, retries: 0 });
+      mp.gen++;
+      $("mp-song").textContent = "";
+      mpRenderNet();
+    }
+    function mpLeaveRoom(reason) {
+      returnToMenu();
+      if (typeof reason === "string") showToast(reason, 4000);
+    }
+
+    $("btn-multiplayer").addEventListener("click", () => { keepFullscreen(); openMultiplayer(); });
+    $("btn-mp-create").addEventListener("click", () => mpEnter(true));
+    $("mp-join-form").addEventListener("submit", (e) => { e.preventDefault(); mpEnter(false); });
+    $("btn-mp-back").addEventListener("click", mpLeaveRoom);
+    $("btn-mp-leave").addEventListener("click", () => { mpTeardown(); mpRenderLobby(); });
+    $("btn-mp-copy").addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(mp.code); showToast("Código copiado!"); }
+      catch { showToast(`Código: ${mp.code}`, 5000); }
+    });
+    $("btn-mp-share").addEventListener("click", async () => {
+      const url = `${location.origin}${location.pathname}?sala=${mp.code}`;
+      try {
+        if (navigator.share) await navigator.share({ title: "Rhythmé", text: `Joga comigo! Código da sala: ${mp.code}`, url });
+        else { await navigator.clipboard.writeText(url); showToast("Link da sala copiado!"); }
+      } catch (err) { if (err.name !== "AbortError") showToast(`Código: ${mp.code}`, 5000); }
+    });
+    $("mp-song").addEventListener("change", mpChooseSong);
+    $("mp-speed").addEventListener("input", (e) => { $("mp-speed-val").textContent = `${Number(e.target.value).toFixed(1)}x`; });
+    $("mp-speed").addEventListener("change", mpChooseSong);
+    $("btn-mp-retry").addEventListener("click", () => mpLoadSong(mp.state?.song));
+    $("btn-mp-ready").addEventListener("click", () => mpSetReady(!mpMe()?.ready));
+    $("btn-mp-rematch").addEventListener("click", () => {
+      if (!mpOpp()) { mpBackToLobby(); return mpRenderLobby(); }
+      mpSetReady(!mpMe()?.ready);
+    });
+    $("btn-mp-menu").addEventListener("click", mpLeaveRoom);
+    $("btn-mp-stay").addEventListener("click", () => { show("mp-leave-modal", false); gameAudio.unlock(); keepFullscreen(); mpResync(); });
+    $("btn-mp-quit").addEventListener("click", mpLeaveRoom);
+
+    // Link de convite: ?sala=CODIGO
+    const inviteCode = new URLSearchParams(location.search).get("sala");
+    if (/^[A-Za-z0-9]{6}$/.test(inviteCode || "")) {
+      mp.invite = inviteCode.toUpperCase();
+      setTimeout(() => showToast(`Convite para a sala ${mp.invite}: toque em Multiplayer Online.`, 6000), 300);
+    }
 
     // Inicialização
     if (settings.gfxMode === "3d") ensureThree();
