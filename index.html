@@ -1780,7 +1780,61 @@
       };
     }
 
+    // ---------- Vídeo de fundo (só para charts com .mp4) ----------
+    let bgVideo = null;
+    function setBgVideo(data) {
+      if (bgVideo) {
+        bgVideo.pause();
+        URL.revokeObjectURL(bgVideo.src);
+        bgVideo.remove();
+        bgVideo = null;
+      }
+      if (!data) return;
+      const v = document.createElement("video");
+      v.muted = v.playsInline = true; // o som vem sempre do áudio da chart
+      v.preload = "auto";
+      v.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none";
+      v.src = URL.createObjectURL(new Blob([base64ToUint8ArrayChunked(data)], { type: "video/mp4" }));
+      document.body.appendChild(v); // o iPhone precisa dele na página
+      bgVideo = v;
+    }
+    // Fora da música (pausa, menu, contagem) o vídeo fica parado
+    setInterval(() => { if (bgVideo && gameState !== "playing") bgVideo.pause(); }, 100);
+
+    function drawBgVideo(ctx, m) {
+      const v = bgVideo;
+      if (gameState === "playing" || gameState === "countdown") {
+        const t = gameAudio.currentTime - leadInOf(activeChart) / 1000;
+        const end = v.duration || Infinity;
+        const goal = clamp(t, 0, Math.max(0, end - 0.05));
+        const run = gameState === "playing" && t >= 0 && t < end - 0.05;
+        if (!v.seeking && Math.abs(v.currentTime - goal) > (run ? 0.25 : 0.05)) v.currentTime = goal;
+        if (run && v.paused) v.play().catch(() => {});
+        else if (!run && !v.paused) v.pause();
+      }
+      if (v.readyState < 2) return;
+      const k = Math.max((m.w + 48) / v.videoWidth, (m.h + 48) / v.videoHeight);
+      const w = v.videoWidth * k, h = v.videoHeight * k;
+      ctx.drawImage(v, (m.w - w) / 2, (m.h - h) / 2, w, h);
+    }
+
+    // Luz DSP: halo largo e fraco + fio forte, piscando com a música
+    function strokeLed(ctx, color, level, width) {
+      const a = clamp(level, 0, 1);
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.08 + a * 0.3;
+      ctx.lineWidth = width * (3 + a * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 0.35 + a * 0.65;
+      ctx.lineWidth = width;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     function setActiveChart(chartObj) {
+      setBgVideo(chartObj.videoBase64);
       activeChart = shiftChart(chartObj);
       gameAudio.load(chartObj.audioBase64
         ? new Blob([base64ToUint8ArrayChunked(chartObj.audioBase64)], { type: chartObj.audioMime || "audio/mpeg" })
@@ -1817,6 +1871,8 @@
 
       resetStems(activeChart.stems);
       activePalette = readPalette(activeChart.palette);
+      // Noir: notas, botões, vídeo, HUD e efeitos, tudo em preto e branco
+      $("game-view").style.filter = isNoir(activePalette) ? "grayscale(1)" : "";
       sceneFrame = 0;
       pauseCount = 0;
       penalty = 0;
@@ -2472,15 +2528,19 @@
 
       // Cenário (clarão, luzes e sombras) em baixa resolução; a letra vai por cima
       const palette = activePalette;
-      const is3d = settings.gfxMode === "3d" && window.THREE && !w3Failed;
+      const is3d = !bgVideo && settings.gfxMode === "3d" && window.THREE && !w3Failed; // com vídeo, pista 2D
       // com o céu 3D ligado, a camada 2D de luzes ficaria escondida: nem é calculada
-      if (!(is3d && fx3("sky"))) {
+      const noir = isNoir(palette);
+      if (bgVideo) drawBgVideo(ctx, m);
+      else if (noir) { ctx.fillStyle = "#000"; ctx.fillRect(-30, -30, m.w + 60, m.h + 60); }
+      if (noir && !is3d) drawNoirSpots(ctx, m, songMs, palette);
+      if (!bgVideo && !noir && !(is3d && fx3("sky"))) {
         const scene = (settings.engine !== "canvas" && renderSceneGL(m, songMs, palette)) || updateScene(m, songMs, palette);
         ctx.drawImage(scene, -24, -24, m.w + 48, m.h + 48);
       }
       if (!is3d) drawLyrics(ctx, m, palette);
 
-      const frame3d = settings.gfxMode === "3d" ? render3D(m, songMs, palette) : null;
+      const frame3d = !bgVideo && settings.gfxMode === "3d" ? render3D(m, songMs, palette) : null;
       if (frame3d) {
         ctx.drawImage(frame3d, 0, 0, m.w, m.h);
         // Letra: inteira fora da pista; dentro dela, conforme a transparência escolhida
@@ -2543,6 +2603,7 @@
       ctx.strokeStyle = specialActive ? "#facc15" : rgba(palette.bass, 0.8 + dsp.kickPulse * 0.2);
       ctx.lineWidth = 4.5;
       ctx.stroke();
+      if (bgVideo || noir) strokeLed(ctx, specialActive ? "#facc15" : rgba(palette.bass, 1), dsp.kickPulse, 6);
 
       // Pistas alternadas em tons chapados
       ctx.fillStyle = specialActive ? "rgba(250, 204, 21, 0.07)" : "rgba(255, 255, 255, 0.045)";
@@ -2570,6 +2631,7 @@
       ctx.strokeStyle = "rgba(255, 255, 255, 0.2)";
       ctx.lineWidth = 1.6;
       ctx.stroke();
+      if (bgVideo || noir) strokeLed(ctx, specialActive ? "#facc15" : rgba(palette.snare, 1), noir ? dsp.snarePulse : Math.max(dsp.snarePulse, dsp.vocalSmooth), 2.5);
 
       // Linha de acerto
       const hitL = projectLanePoint(0, 1);
@@ -2627,6 +2689,7 @@
         ctx.beginPath(); ctx.ellipse(rp.x, ty, rw, rh, 0, 0, TAU); ctx.fill();
         ctx.strokeStyle = INK; ctx.lineWidth = 8; ctx.stroke();
         ctx.strokeStyle = c.hex; ctx.lineWidth = 3.5; ctx.stroke();
+        if (bgVideo || noir) strokeLed(ctx, noir ? "#ffffff" : c.hex, on ? 1 : Math.max(dsp.kickPulse, dsp.snarePulse), 3.5);
         ctx.fillStyle = on ? "#ffffff" : "rgba(255,255,255,0.1)"; // brilho duro
         ctx.beginPath();
         if (on) ctx.ellipse(rp.x, ty - rh * 0.1, rw * 0.5, rh * 0.42, 0, 0, TAU);
@@ -3500,6 +3563,25 @@
     const readPalette = (p) => Object.fromEntries(
       Object.entries(DEFAULT_PALETTE).map(([k, v]) => [k, safeColor(p?.[k], v)])
     );
+    // Noir: bumbo, caixa e voz em tons de cinza
+    const isNoir = (p) => [p.bass, p.snare, p.vocal].every((c) => /^#([0-9a-f]{2})\1\1$/i.test(c));
+    // Holofotes noir 2D: saem das bordas da pista para fora, brilham com a voz e varrem 1 vez por compasso
+    function drawNoirSpots(g, m, songMs, palette) {
+      const beat = (songMs - (Number(activeChart.beatOffsetMs) || 0)) / (60000 / (Number(activeChart.bpm) || 120));
+      const power = clamp(0.08 + dsp.vocalSmooth * 0.7, 0, 0.7);
+      g.save();
+      g.globalCompositeOperation = "lighter";
+      for (let row = 0; row < 3; row++) {
+        const y = m.topY + (m.h - m.topY) * (0.12 + row * 0.22);
+        const a = 0.65 + Math.sin(beat * Math.PI / 2 + row * 0.9) * 0.5;
+        const len = m.w * 0.5;
+        for (const side of [-1, 1]) {
+          const x = m.cx + side * ((m.topW + m.slope * (y - m.topY)) / 2 + m.pad);
+          drawBeam(g, x, y, x + side * Math.cos(a) * len, y - Math.sin(a) * len, m.w * 0.05 + 12, palette.vocal, power);
+        }
+      }
+      g.restore();
+    }
     const rgba = (hex, a) => {
       const n = parseInt(hex.slice(1), 16);
       return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${clamp(a, 0, 1)})`;
@@ -4410,6 +4492,7 @@ void main() {
   vec2 cell = floor(gl_FragCoord.xy / 2.0);
   col += step(0.996, hash(cell)) * step(0.05, up) * (0.5 + 0.5 * sin(uTime * 3.0 + hash(cell + 7.0) * 30.0)) * min(uDetail, 2.0) * 0.6;
   col += uSnareCol * uSnare * 0.22 * (1.0 - h * 0.6);
+  if (uBass.r == uBass.g && uBass.g == uBass.b && uVocal.r == uVocal.b) col = vec3(dot(col, vec3(0.299, 0.587, 0.114)));
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -4840,10 +4923,11 @@ void main() {
       // Pista (transparência ajustável) e calçadas molhadas
       const opacity = 1 - settings.trackAlpha / 100;
       const trackMat = (color) => std({ color, roughness: 0.3, metalness: 0.45, transparent: opacity < 1, opacity, depthWrite: true });
-      plane(trackMat("#171028"), 0, 5.5, -0.04);
-      const stripe = trackMat("#2a1d4d");
+      plane(trackMat(isNoir(palette) ? "#0a0a0a" : "#171028"), 0, 5.5, -0.04);
+      const stripe = trackMat(isNoir(palette) ? "#161616" : "#2a1d4d");
+      const dividerMat = own(new T.MeshBasicMaterial({ color: "#7a63c4" }));
       for (let l = 0; l < 5; l += 2) plane(stripe, l - 2, 0.98, -0.022);
-      for (let l = 1; l < 5; l++) plane(flat("#7a63c4"), l - 2.5, 0.035, -0.005);
+      for (let l = 1; l < 5; l++) plane(dividerMat, l - 2.5, 0.035, -0.005);
       const asphalt = canvasTex(T, 128, 128, (g, w, h) => {
         g.fillStyle = "#14101f";
         g.fillRect(0, 0, w, h);
@@ -4867,19 +4951,21 @@ void main() {
         stage.add(rail);
         return rail;
       });
-      const hit = plane(flat("#f0abfc"), 0, 5.5, 0.002, 0.05, -zAt(m.hitY));
+      const hit = plane(flat(isNoir(palette) ? "#ffffff" : "#f0abfc"), 0, 5.5, 0.002, 0.05, -zAt(m.hitY));
       hit.receiveShadow = false;
 
       // ---------- Prédios ----------
       // 3 estilos, cada um ligado a uma faixa do DSP: grave, caixa e voz
       const bands = [palette.bass, palette.snare, palette.vocal];
+      const noir = isNoir(palette);
+      const black = noir ? { color: "#000000", metalness: 0, roughness: 1, envMapIntensity: 0 } : {};
       const facades = [0, 1, 2].map((style) => {
         const tex = facadeTextures(T, style);
         own(tex.map); own(tex.glow);
-        return std({ map: tex.map, emissiveMap: tex.glow, emissive: new T.Color(bands[style]), roughness: 0.4, metalness: 0.55 });
+        return std({ map: tex.map, emissiveMap: tex.glow, emissive: new T.Color(bands[style]), roughness: 0.4, metalness: 0.55, ...black });
       });
-      const roof = std({ color: "#1b1728", roughness: 0.7, metalness: 0.3 });
-      const metal = std({ color: "#4b4663", roughness: 0.35, metalness: 0.85 });
+      const roof = std({ color: "#1b1728", roughness: 0.7, metalness: 0.3, ...black });
+      const metal = std({ color: "#4b4663", roughness: 0.35, metalness: 0.85, ...black });
       const neon = bands.map((c) => own(new T.MeshBasicMaterial({ color: c })));
       const beacon = own(new T.MeshBasicMaterial({ color: "#ff3355" }));
       const box = (parent, material, w, h, d, x, y, z, shadows = true) => {
@@ -4959,7 +5045,7 @@ void main() {
         const side = i % 2 ? 1 : -1, row = Math.floor(i / 2);
         const from = world(m.cx + side * m.w * 0.48, m.h * (0.05 + row * 0.055), zMid);
         let cone = null;
-        if (vol) {
+        if (vol || isNoir(palette)) {
           cone = new T.Mesh(coneGeo, own(new T.ShaderMaterial({
             vertexShader: CONE_VERT, fragmentShader: CONE_FRAG, transparent: true, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide,
             uniforms: { uColor: { value: new T.Color() }, uPower: { value: 0 }, uTime: { value: 0 }, uDust: { value: vol > 1 ? vol - 1 : 0 } }
@@ -4974,7 +5060,7 @@ void main() {
       });
 
       w3.stage = stage;
-      Object.assign(w3, { rails, towers, facades, neon, beacon, beams, skyUniforms, zAt, world, zNear, zFar, camH });
+      Object.assign(w3, { dividerMat, rails, towers, facades, neon, beacon, beams, skyUniforms, zAt, world, zNear, zFar, camH });
     }
 
     // Faíscas 3D nos botões
@@ -5040,6 +5126,10 @@ void main() {
         const kick = dsp.kickPulse, snare = dsp.snarePulse, vocal = dsp.vocalSmooth, bass = dsp.bassSmooth;
         const white = new T.Color("#ffffff");
 
+        const noir = isNoir(palette);
+        w3.dividerMat.color.set(noir ? "#333333" : "#7a63c4");
+        if (noir) w3.dividerMat.color.lerp(white, snare);
+        w3.beacon.color.set(noir ? "#ffffff" : "#ff3355");
         const neonColor = specialActive ? "#facc15" : palette.bass;
         w3.rails.forEach((r) => r.material.color.set(neonColor).lerp(white, kick * 0.5));
 
@@ -5047,9 +5137,9 @@ void main() {
         const bands = [palette.bass, palette.snare, palette.vocal];
         const energy = [clamp(bass * 0.6 + kick, 0, 1), snare, vocal];
         w3.facades.forEach((mat, i) => {
-          mat.emissive.set(specialActive ? "#facc15" : bands[i]);
-          mat.emissiveIntensity = 0.45 + energy[i] * 1.7;
-          w3.neon[i].color.set(bands[i]).multiplyScalar(0.55 + energy[i] * 0.9);
+          mat.emissive.set(noir ? "#ffffff" : specialActive ? "#facc15" : bands[i]);
+          mat.emissiveIntensity = noir ? 1.1 : 0.45 + energy[i] * 1.7;
+          w3.neon[i].color.set(bands[i]).multiplyScalar(noir ? 0 : 0.55 + energy[i] * 0.9);
         });
         w3.beacon.visible = (t * 1.3) % 1 < 0.5;
 
@@ -5065,19 +5155,26 @@ void main() {
         sky.uSnare.value = snare;
 
         const colors = [palette.bass, palette.vocal, palette.snare, palette.bass];
+        const beatPos = (songMs - (Number(activeChart.beatOffsetMs) || 0)) / (60000 / (Number(activeChart.bpm) || 120));
         for (const { cone, lamp, from, side, row } of w3.beams) {
-          const pulse = [kick, vocal, snare, bass][row];
+          const pulse = noir ? vocal : [kick, vocal, snare, bass][row];
+          const edgeY = m.topY + (m.h - m.topY) * (0.1 + row * 0.16);
+          const edgeX = m.cx + side * ((m.topW + m.slope * (edgeY - m.topY)) / 2 + m.pad);
+          if (noir) { from.copy(w3.world(edgeX, edgeY, w3.zAt(edgeY))); lamp.position.copy(from); cone?.position.copy(from); }
           if (cone) {
             const swing = Math.sin(t * (1.1 + row * 0.4) + row * 2 + side);
             const sx = m.cx + side * m.w * (0.24 + 0.22 * swing);
             const sy = m.topY + (m.h - m.topY) * (0.45 + 0.22 * Math.cos(t * 0.8 + row));
-            const dir = w3.world(sx, sy, w3.zAt(sy)).sub(from);
+            const a = 0.65 + Math.sin(beatPos * Math.PI / 2 + row * 0.9) * 0.5; // 1 varredura por compasso
+            const dir = (noir
+              ? w3.world(edgeX + side * Math.cos(a) * m.w * 0.5, edgeY - Math.sin(a) * m.w * 0.5, w3.zAt(edgeY))
+              : w3.world(sx, sy, w3.zAt(sy))).sub(from);
             const dist = dir.length();
             cone.quaternion.setFromUnitVectors(new T.Vector3(0, -1, 0), dir.normalize());
             cone.scale.set(dist * 0.11, dist * 1.05, dist * 0.11);
             const u = cone.material.uniforms;
             u.uColor.value.set(colors[row]);
-            u.uPower.value = [0, 0.7, 0.9, 1.1][fx3("volumetric")] * (0.14 + pulse * 0.75);
+            u.uPower.value = [noir ? 0.7 : 0, 0.7, 0.9, 1.1][fx3("volumetric")] * (0.14 + pulse * 0.75);
             u.uTime.value = t;
           }
           lamp.material.color.set(colors[row]).lerp(white, pulse);
@@ -6368,10 +6465,10 @@ void main() {
       if (!new URLSearchParams(location.search).has("testar")) return;
       try { history.replaceState(null, "", location.pathname); } catch {}
       try {
-        const [chart, audioBase64] = await Promise.all([draftGet("chart"), draftGet("audio")]);
+        const [chart, audioBase64, videoBase64] = await Promise.all([draftGet("chart"), draftGet("audio"), draftGet("video")]);
         if (!chart || !audioBase64) return showToast("Não achei a chart do editor.");
         fromEditor = true;
-        pendingLoad = { abort: new AbortController(), song: null, chart: { ...chart, audioBase64 } };
+        pendingLoad = { abort: new AbortController(), song: null, chart: { ...chart, audioBase64, videoBase64 } };
         $("load-title").textContent = chart.title || "Teste";
         $("load-status").textContent = "Teste do editor";
         show("btn-load-start", true);
