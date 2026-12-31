@@ -314,6 +314,9 @@
       70%  { transform: translateX(-2px); clip-path: inset(0); text-shadow: 2px 0 #ff00aa, -2px 0 #00f0ff; }
       85%  { transform: none; clip-path: inset(0); text-shadow: 1px 0 #ff00aa, -1px 0 #00f0ff; }
     }
+
+    /* ===== Foco da navegação por controle ===== */
+    .pad-focus { outline: 3px solid #facc15 !important; outline-offset: 2px; box-shadow: 0 0 16px rgba(250, 204, 21, .65); }
   </style>
 </head>
 <body class="w-full h-full">
@@ -541,6 +544,19 @@
             <!-- Preenchido via JS -->
           </div>
           <button id="btn-reset-keys" class="mt-2 text-xs text-cyan-300 hover:underline">Restaurar padrão (A, S, J, K, L, ESPAÇO)</button>
+        </div>
+
+        <div class="pt-2 border-t border-white/10">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-300 mb-1">Controle (Xbox, PlayStation, genéricos)</h3>
+          <p id="pad-status" class="text-xs text-slate-400 mb-2"></p>
+          <div class="grid grid-cols-4 sm:grid-cols-7 gap-2" id="padbind-grid"></div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mt-2 text-xs">
+            <button id="btn-reset-pad" class="text-cyan-300 hover:underline">Restaurar padrão do controle</button>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input id="cfg-rumble" type="checkbox" class="accent-cyan-400 w-4 h-4" />
+              <span class="text-slate-200 font-semibold">Vibração no controle</span>
+            </label>
+          </div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/10">
@@ -891,6 +907,8 @@
         : { ao: 2, sky: 3, shadows: 2, scatter: 2, particles: 3, volumetric: 2, motionblur: 2, color: 2, rt: 2 },
       noteSpeed: 1.6,
       offsetMs: 0,
+      pads: {}, // mapeamento por modelo de controle (gamepad.id)
+      padRumble: true,
       motionBlur: true,
       showDebug: false
     };
@@ -2095,6 +2113,7 @@
     // Vibração: funciona no Chrome/Android; o Safari do iPhone não oferece essa função
     function buzz(pattern) {
       try { navigator.vibrate?.(pattern); } catch {}
+      padRumble(pattern);
     }
 
     function registerHit(note, absDiff) {
@@ -3626,6 +3645,9 @@
       $("cfg-debug").checked = settings.showDebug;
       remappingTarget = null;
       renderKeybindGrid();
+      padCapture = null;
+      $("cfg-rumble").checked = settings.padRumble !== false;
+      renderPadGrid();
       $("settings-modal").classList.remove("hidden-view");
       measureScreen();
     }
@@ -3654,7 +3676,7 @@
       settings.specialKey = DEFAULT_SETTINGS.specialKey;
       renderKeybindGrid();
     });
-    $("btn-close-settings").addEventListener("click", () => { remappingTarget = null; $("settings-modal").classList.add("hidden-view"); });
+    $("btn-close-settings").addEventListener("click", () => { remappingTarget = null; padCapture = null; $("settings-modal").classList.add("hidden-view"); });
     $("btn-save-settings").addEventListener("click", () => {
       settings.gfxMode = $("cfg-mode").value;
       settings.quality = $("cfg-quality").value;
@@ -3665,6 +3687,8 @@
       settings.offsetMs = Number($("cfg-offset").value);
       settings.motionBlur = $("cfg-motion-blur").checked;
       settings.showDebug = $("cfg-debug").checked;
+      settings.padRumble = $("cfg-rumble").checked;
+      padCapture = null;
       saveSettings();
       remappingTarget = null;
       $("settings-modal").classList.add("hidden-view");
@@ -6187,6 +6211,316 @@ void main() {
       document.body.appendChild(ring);
       setTimeout(() => ring.remove(), 520);
     }, true);
+
+    // =========================================================================
+    // CONTROLES (GAMEPAD API): XBOX, PLAYSTATION, NINTENDO E GENÉRICOS
+    // Um comando pode ser: botão {t:"b",i}, eixo/gatilho {t:"a",i,r,d}
+    // ou direcional "hat" de controle genérico {t:"h",i,v}
+    // =========================================================================
+    const PAD_ACTIONS = ["P1", "P2", "P3", "P4", "P5", "★ ESP", "Pausa"];
+    const PAD_SPECIAL = 5, PAD_PAUSE = 6;
+    const btnBind = (i) => ({ t: "b", i });
+    // Layout padrão: L2, L1, R1, R2, A/✕ nas pistas; Y/△ especial; Start/Options pausa
+    const PAD_DEFAULT = [6, 4, 5, 7, 0, 3, 9].map(btnBind);
+    let padCapture = null; // { action, base, until } enquanto espera o botão no remapeamento
+    let activePadIndex = null; // último controle usado
+    let padFocus = null;
+    const padPrev = new Map(); // index -> estado anterior dos comandos
+    let padTimer = 0, padRaf = 0;
+
+    const getPads = () => {
+      try { return [...(navigator.getGamepads?.() || [])].filter((p) => p && p.connected); } catch { return []; }
+    };
+    const activePad = () => getPads().find((p) => p.index === activePadIndex) || getPads()[0] || null;
+    const padBinds = (pad) => {
+      const saved = pad && settings.pads?.[pad.id];
+      return Array.isArray(saved) && saved.length === PAD_ACTIONS.length ? saved : PAD_DEFAULT;
+    };
+
+    function padFamily(pad) {
+      const id = (pad?.id || "").toLowerCase();
+      if (/054c|playstation|dualshock|dualsense|^wireless controller/.test(id)) return "sony";
+      if (/045e|xbox|xinput/.test(id)) return "xbox";
+      if (/057e|nintendo|pro controller|joy-con/.test(id)) return "nintendo";
+      return "generic";
+    }
+    const PAD_NAMES = {
+      xbox: ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "View", "Menu", "LS", "RS", "↑", "↓", "←", "→", "Xbox"],
+      sony: ["✕", "○", "□", "△", "L1", "R1", "L2", "R2", "Share", "Options", "L3", "R3", "↑", "↓", "←", "→", "PS"],
+      nintendo: ["B", "A", "Y", "X", "L", "R", "ZL", "ZR", "−", "+", "LS", "RS", "↑", "↓", "←", "→", "Home"]
+    };
+    function bindLabel(b, pad) {
+      if (!b) return "—";
+      if (b.t === "a") return `Eixo ${b.i + 1}${b.d > 0 ? "+" : "−"}`;
+      if (b.t === "h") return `Dir. ${["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"][hatStep(b.v)]}`;
+      const names = pad?.mapping === "standard" && PAD_NAMES[padFamily(pad)];
+      return (names && names[b.i]) || `Botão ${b.i + 1}`;
+    }
+
+    // Hat em um eixo só: 8 posições de -1 (cima) a 1; fora disso é repouso
+    const hatStep = (v) => Math.round((v + 1) * 3.5) % 8;
+    const isPressed = (btn) => Boolean(btn && (btn.pressed || btn.value > 0.5));
+    function bindActive(b, pad) {
+      if (!b) return false;
+      if (b.t === "b") return isPressed(pad.buttons[b.i]);
+      const v = pad.axes[b.i];
+      if (v === undefined) return false;
+      if (b.t === "a") return (v - b.r) * b.d > 0.5;
+      if (Math.abs(v) > 1.05) return false;
+      const dist = Math.abs(hatStep(v) - hatStep(b.v));
+      return Math.min(dist, 8 - dist) <= 1; // diagonais contam: dá para apertar duas direções
+    }
+
+    const padSnapshot = (pad) => ({ buttons: pad.buttons.map(isPressed), axes: [...pad.axes] });
+    function detectBind(pad, base) {
+      for (let i = 0; i < pad.buttons.length; i++) {
+        const now = isPressed(pad.buttons[i]);
+        if (now && !base.buttons[i]) return btnBind(i);
+        if (!now) base.buttons[i] = false; // o que estava segurado vale depois de solto
+      }
+      for (let i = 0; i < pad.axes.length; i++) {
+        const v = pad.axes[i], r = base.axes[i];
+        if (Math.abs(r) > 1.05) {
+          if (Math.abs(v) <= 1.05) return { t: "h", i, v };
+        } else if (Math.abs(v) <= 1.05 && Math.abs(v - r) > 0.6) {
+          return { t: "a", i, r: Math.round(r), d: Math.sign(v - r) };
+        }
+      }
+      return null;
+    }
+
+    function renderPadGrid() {
+      const pad = activePad();
+      $("pad-status").textContent = !pad
+        ? "Nenhum controle detectado. Conecte (USB ou Bluetooth) e aperte qualquer botão."
+        : padCapture
+          ? `Aperte no controle o comando para ${PAD_ACTIONS[padCapture.action]} (Esc cancela).`
+          : `${pad.id.slice(0, 60)}${pad.mapping === "standard" ? "" : " — genérico: clique em cada função e mapeie."}`;
+      const grid = $("padbind-grid");
+      // reaproveita os botões para não perder o foco da navegação
+      if (!grid.children.length) {
+        PAD_ACTIONS.forEach((name, idx) => {
+          const btn = document.createElement("button");
+          btn.onclick = () => {
+            const p = activePad();
+            if (!p) return showToast("Conecte um controle e aperte um botão.");
+            remappingTarget = null;
+            renderKeybindGrid();
+            padCapture = { action: idx, index: p.index, base: padSnapshot(p), until: performance.now() + 8000 };
+            renderPadGrid();
+          };
+          grid.appendChild(btn);
+        });
+      }
+      const binds = padBinds(pad);
+      [...grid.children].forEach((btn, idx) => {
+        const waiting = padCapture?.action === idx;
+        const focus = btn.classList.contains("pad-focus") ? " pad-focus" : "";
+        btn.className = "py-2 px-1 rounded-xl border text-xs font-black " +
+          (waiting ? "border-yellow-400 bg-yellow-500/30 text-yellow-200" : "border-cyan-400/30 bg-cyan-500/10 text-white") + focus;
+        btn.innerHTML = `<div class="text-[10px] text-slate-400">${PAD_ACTIONS[idx]}</div><div>${waiting ? "..." : pad ? bindLabel(binds[idx], pad) : "—"}</div>`;
+      });
+    }
+
+    function finishCapture(pad, bind) {
+      const binds = padBinds(pad).map((b) => ({ ...b }));
+      const same = binds.findIndex((b) => JSON.stringify(b) === JSON.stringify(bind));
+      if (same >= 0) binds[same] = binds[padCapture.action]; // comando repetido: troca de lugar
+      binds[padCapture.action] = bind;
+      settings.pads = { ...settings.pads, [pad.id]: binds };
+      padCapture = null;
+      saveSettings();
+      renderPadGrid();
+    }
+
+    $("btn-reset-pad").addEventListener("click", () => {
+      const pad = activePad();
+      if (pad && settings.pads) delete settings.pads[pad.id];
+      padCapture = null;
+      saveSettings();
+      renderPadGrid();
+    });
+    window.addEventListener("keydown", (e) => {
+      if (!padCapture || e.code !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      padCapture = null;
+      renderPadGrid();
+    }, true);
+
+    function padRumble(pattern) {
+      if (settings.padRumble === false || activePadIndex === null) return;
+      const act = activePad()?.vibrationActuator;
+      if (!act?.playEffect) return;
+      const duration = Array.isArray(pattern) ? pattern.reduce((a, b) => a + b, 0) : pattern;
+      act.playEffect("dual-rumble", { duration: Math.max(60, duration), strongMagnitude: 0.8, weakMagnitude: 0.6 }).catch(() => {});
+    }
+
+    // ---------- Navegação dos menus ----------
+    const PAD_LAYERS = [ // da camada de cima para a de baixo: [id, botão "voltar"]
+      ["load-modal", "btn-load-cancel"], ["request-modal", "btn-req-close"], ["ranking-modal", "btn-rank-close"],
+      ["auth-modal", "btn-auth-cancel"], ["settings-modal", "btn-close-settings"], ["fs-modal", "btn-fs-close"],
+      ["pause-modal", "btn-pause-resume"], ["results-modal", "btn-res-menu"],
+      ["online-view", "btn-online-back"], ["menu-view", null]
+    ];
+    const isShown = (id) => !$(id).classList.contains("hidden-view") && $(id).getClientRects().length > 0;
+    const padLayer = () => PAD_LAYERS.find(([id]) => isShown(id));
+    const padTargets = (root) => [...root.querySelectorAll("button, select, summary, input:not([type=file]):not([type=hidden])")]
+      .filter((n) => !n.disabled && n.getClientRects().length > 0);
+
+    function setPadFocus(node) {
+      padFocus?.classList.remove("pad-focus");
+      padFocus = node;
+      if (!node) return;
+      node.classList.add("pad-focus");
+      node.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+
+    function padNavigate(dir) {
+      const layer = padLayer();
+      if (!layer) return;
+      const list = padTargets($(layer[0]));
+      if (!list.includes(padFocus)) return setPadFocus(list[0] || null);
+      const horizontal = dir === "left" || dir === "right";
+      const sign = dir === "left" || dir === "up" ? -1 : 1;
+      // barra deslizante e lista: esquerda/direita mudam o valor
+      if (horizontal && (padFocus.type === "range" || padFocus.tagName === "SELECT")) {
+        if (padFocus.type === "range") sign > 0 ? padFocus.stepUp() : padFocus.stepDown();
+        else padFocus.selectedIndex = clamp(padFocus.selectedIndex + sign, 0, padFocus.options.length - 1);
+        padFocus.dispatchEvent(new Event("input", { bubbles: true }));
+        padFocus.dispatchEvent(new Event("change", { bubbles: true }));
+        return;
+      }
+      const center = (n) => { const r = n.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+      const from = center(padFocus);
+      let best = null, bestScore = Infinity;
+      for (const n of list) {
+        if (n === padFocus) continue;
+        const c = center(n);
+        const along = (horizontal ? c.x - from.x : c.y - from.y) * sign;
+        if (along < 4) continue;
+        const score = along + Math.abs(horizontal ? c.y - from.y : c.x - from.x) * (horizontal ? 4 : 0.5);
+        if (score < bestScore) { bestScore = score; best = n; }
+      }
+      if (best) setPadFocus(best);
+    }
+
+    function padConfirm() {
+      const layer = padLayer();
+      if (!layer) return;
+      const list = padTargets($(layer[0]));
+      if (!list.includes(padFocus)) return setPadFocus(list[0] || null);
+      if (padFocus.tagName === "SELECT") {
+        padFocus.selectedIndex = (padFocus.selectedIndex + 1) % padFocus.options.length;
+        padFocus.dispatchEvent(new Event("change", { bubbles: true }));
+      } else if (padFocus.tagName === "INPUT" && !["checkbox", "submit", "button"].includes(padFocus.type)) {
+        padFocus.focus();
+      } else {
+        padFocus.click();
+      }
+    }
+
+    function padBack() {
+      const back = padLayer()?.[1];
+      if (back) $(back).click();
+    }
+
+    // ---------- Leitura ----------
+    function padAction(idx, down) {
+      if (gameState === "editor") {
+        if (idx < 5) down ? edRecLaneDown(idx) : edRecLaneUp(idx);
+        else if (idx === PAD_PAUSE && down) $("btn-ed-play").click();
+        return;
+      }
+      if (idx < 5) {
+        if (!down) handleLaneRelease(idx);
+        else if (gameState === "playing") handleLanePress(idx);
+      } else if (down) {
+        if (idx === PAD_PAUSE) pauseGame(); // também vale no 3, 2, 1 da retomada
+        else if (gameState === "playing") activateSpecialMode();
+      }
+    }
+
+    function readPad(pad) {
+      const binds = padBinds(pad);
+      const std = pad.mapping === "standard";
+      const state = binds.map((b) => bindActive(b, pad));
+      // navegação: direcional e analógico esquerdo, confirmar e voltar
+      const [x = 0, y = 0] = pad.axes;
+      const hat = !std && Math.abs(pad.axes[9] ?? 9) <= 1.05 ? hatStep(pad.axes[9]) : -1;
+      const nintendo = padFamily(pad) === "nintendo";
+      const nav = {
+        up: y < -0.6 || (std && isPressed(pad.buttons[12])) || hat === 0,
+        down: y > 0.6 || (std && isPressed(pad.buttons[13])) || hat === 4,
+        left: x < -0.6 || (std && isPressed(pad.buttons[14])) || hat === 6,
+        right: x > 0.6 || (std && isPressed(pad.buttons[15])) || hat === 2,
+        ok: isPressed(pad.buttons[nintendo ? 1 : 0]),
+        back: isPressed(pad.buttons[nintendo ? 0 : 1])
+      };
+      const prev = padPrev.get(pad.index);
+      padPrev.set(pad.index, { state, nav });
+      if (!prev) return;
+
+      const changed = state.some((v, i) => v !== prev.state[i]);
+      const navNew = Object.keys(nav).filter((k) => nav[k] && !prev.nav[k]);
+      if (changed || navNew.length) activePadIndex = pad.index;
+
+      if (padCapture) {
+        if (pad.index !== padCapture.index) return;
+        const bind = detectBind(pad, padCapture.base);
+        if (bind) finishCapture(pad, bind);
+        return;
+      }
+
+      const playing = ["playing", "countdown", "editor"].includes(gameState) && !padLayer();
+      const wasPlaying = gameState;
+      state.forEach((down, i) => {
+        if (down === prev.state[i]) return;
+        if (!down && i < 5) padAction(i, false); // soltar vale em qualquer tela
+        else if (down && playing) padAction(i, true);
+      });
+      if (playing || wasPlaying !== gameState) return;
+
+      if (gameState === "paused" && !isShown("settings-modal") && state[PAD_PAUSE] && !prev.state[PAD_PAUSE]) return resumeGame();
+      for (const k of navNew) {
+        if (k === "ok") padConfirm();
+        else if (k === "back") padBack();
+        else padNavigate(k);
+      }
+    }
+
+    function pollPads() {
+      clearTimeout(padTimer);
+      cancelAnimationFrame(padRaf);
+      const pads = getPads();
+      if (!pads.length) return;
+      if (padCapture && performance.now() > padCapture.until) { padCapture = null; renderPadGrid(); }
+      pads.forEach(readPad);
+      // na partida e no editor lê a cada ~4 ms para não atrasar o acerto
+      if (gameState === "playing" || gameState === "editor") padTimer = setTimeout(pollPads, 4);
+      else padRaf = requestAnimationFrame(pollPads);
+    }
+
+    window.addEventListener("gamepadconnected", (e) => {
+      if (activePadIndex === null) activePadIndex = e.gamepad.index;
+      showToast(e.gamepad.mapping === "standard" || settings.pads?.[e.gamepad.id]
+        ? "🎮 Controle conectado!"
+        : "🎮 Controle genérico conectado: mapeie os botões em Configurações.", 3500);
+      if (isShown("settings-modal")) renderPadGrid();
+      pollPads();
+    });
+    window.addEventListener("gamepaddisconnected", (e) => {
+      padPrev.delete(e.gamepad.index);
+      if (activePadIndex === e.gamepad.index) activePadIndex = null;
+      if (padCapture?.index === e.gamepad.index) padCapture = null;
+      for (let lane = 0; lane < 5; lane++) padAction(lane, false);
+      pauseGame();
+      setPadFocus(null);
+      if (isShown("settings-modal")) renderPadGrid();
+      showToast("🎮 Controle desconectado.");
+    });
+    // mouse ou toque: some o destaque do controle
+    window.addEventListener("pointerdown", () => setPadFocus(null));
 
     // Inicialização
     if (settings.gfxMode === "3d") ensureThree();
