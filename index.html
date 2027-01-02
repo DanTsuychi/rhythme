@@ -11,6 +11,13 @@
   <link rel="icon" type="image/png" href="assets/ícone.png" />
   <link rel="apple-touch-icon" href="assets/ícone.png" />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Bangers&family=Bebas+Neue&family=Caveat:wght@700&family=Cinzel:wght@900&family=Creepster&family=Lobster&family=Luckiest+Guy&family=Monoton&family=Orbitron:wght@900&family=Pacifico&family=Permanent+Marker&family=Press+Start+2P&family=Righteous&family=Rubik+Glitch&family=Russo+One&display=swap" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <script>
+    if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
+      navigator.storage?.persist?.(); // pede para o Chrome não apagar as músicas salvas
+    }
+  </script>
   <title>Rhythmé</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -3289,7 +3296,7 @@
       dsp.ensureContext();
       const { data } = await sb.auth.getSession();
       user = data.session?.user || null;
-      if (!user) {
+      if (!user && navigator.onLine) {
         $("auth-msg").textContent = "";
         show("auth-modal", true);
         return;
@@ -3392,7 +3399,7 @@
       try {
         const [files, scores] = await Promise.all([
           listDriveFiles(),
-          sb.from("scores").select("song_id,score,accuracy,full_combo").eq("user_id", user.id)
+          user ? sb.from("scores").select("song_id,score,accuracy,full_combo").eq("user_id", user.id) : { data: [] }
         ]);
         songs = buildSongs(files);
         bestScores = new Map((scores.data || []).map((s) => [s.song_id, s]));
